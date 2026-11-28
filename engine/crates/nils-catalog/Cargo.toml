@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 nils-ask.workspace = true
+nils-classify.workspace = true
 nils-dicom.workspace = true
 nils-pack.workspace = true
 nils-registry.workspace = true

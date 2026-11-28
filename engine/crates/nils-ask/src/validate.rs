@@ -355,6 +355,14 @@ pub trait Names {
     /// A field of a level (`subject`, `study`, `series`, `session`, `stack`,
     /// `instance`, `event`, `cohort`), by its catalog path.
     fn field(&self, level: &str, path: &str) -> Option<FieldInfo>;
+    /// The kept acquisition families of the stacks (`stack_family`, the
+    /// stack field `acquisition_family`) brought up to date before a
+    /// statement reads them, on the registry's own connection: the reading
+    /// is the classifier's, which the language does not know, so whoever
+    /// serves the names does it. Nothing where the names keep none.
+    fn freshen_families(&self, _registry: &mut nils_registry::Registry) -> Result<(), String> {
+        Ok(())
+    }
     /// The values of a classification axis, by identity; none for an
     /// unknown axis.
     fn axis_values(&self, axis: &str) -> Option<Vec<String>>;

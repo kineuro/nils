@@ -1685,7 +1685,7 @@ fn diagnose_as(
     let mut started = Instant::now();
     // the session cache is brought up to date once for the question, by
     // whichever pass first compiles a statement that reads it
-    let sessions_fresh = std::cell::Cell::new(false);
+    let sessions_fresh = crate::run::Fresh::default();
     // A count of nothing is explained first ([`explain_first`]): the stack
     // sets the answer cannot do without are counted before the funnel, by
     // the passes the funnel would run for them, which it then does not run
@@ -2009,7 +2009,7 @@ fn explain_first(
     reader: Option<&mut Store>,
     budget: Option<(Instant, u64)>,
     ahead: &mut Ahead,
-    sessions_fresh: &std::cell::Cell<bool>,
+    sessions_fresh: &crate::run::Fresh,
     early: &mut Early,
 ) -> Result<Duration, RunError> {
     let needed = needed_sets(ask);
@@ -2199,7 +2199,7 @@ fn counted(
     budget: Option<(Instant, u64)>,
     in_one_pass: bool,
     ahead: &mut Ahead,
-    sessions_fresh: &std::cell::Cell<bool>,
+    sessions_fresh: &crate::run::Fresh,
     early: &Early,
 ) -> Result<Diagnosis, RunError> {
     let mut counter = Counter {

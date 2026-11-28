@@ -269,7 +269,7 @@ pub fn preview(
     } else {
         validate(&ask, s.names, s.scope).map_err(AskError::Invalid)?
     };
-    let sessions_fresh = std::cell::Cell::new(false);
+    let sessions_fresh = crate::run::Fresh::default();
     let mut runner = Runner {
         names: s.names,
         scheme: s.scheme,
@@ -316,7 +316,7 @@ pub fn count_rows(
     } else {
         validate(&ask, s.names, s.scope).map_err(AskError::Invalid)?
     };
-    let sessions_fresh = std::cell::Cell::new(false);
+    let sessions_fresh = crate::run::Fresh::default();
     let mut runner = Runner {
         names: s.names,
         scheme: s.scheme,
@@ -669,7 +669,7 @@ pub fn values_containing(
     prepared.validated = prepared.validated.counting_all();
     // how many values there are is how many groups: its rows alone
     counted.validated = counted.validated.counting_all().counting_rows();
-    let sessions_fresh = std::cell::Cell::new(false);
+    let sessions_fresh = crate::run::Fresh::default();
     let mut runner = Runner {
         names: s.names,
         scheme: s.scheme,

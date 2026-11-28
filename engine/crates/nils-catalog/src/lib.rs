@@ -118,6 +118,7 @@ pub fn level_fields() -> BTreeMap<(String, String), Field> {
             }
             let key = (name.to_string(), f.column.to_string());
             fields.entry(key).or_insert(Field {
+                values: Vec::new(),
                 level: name.into(),
                 path: f.column.into(),
                 type_: type_name(Type::of(f.converter)).into(),
@@ -169,6 +170,11 @@ pub struct Field {
     /// The table and column the field reads (§11).
     pub table: String,
     pub column: String,
+    /// Every value the field can hold, where they are a fixed few the
+    /// engine itself gives (the acquisition family); empty for every
+    /// other field, whose values the values door samples.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -380,6 +386,20 @@ pub struct Catalog {
     pub locale: Locale,
     pub caps: Caps,
     pub schema_digest: String,
+    /// The pack the catalog was built from, for the one thing a question
+    /// needs of it that is not a name: the stacks' acquisition families
+    /// are read by its values ([`Names::freshen_families`]).
+    pack_in_force: Option<PackInForce>,
+}
+
+/// The pack a catalog was built from, shared and shown by its name.
+#[derive(Clone)]
+struct PackInForce(std::sync::Arc<Pack>);
+
+impl std::fmt::Debug for PackInForce {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0.id())
+    }
 }
 
 fn class_of(s: Sensitivity) -> Class {
@@ -403,6 +423,18 @@ fn type_name(t: Type) -> &'static str {
         Type::Json => "json",
         Type::Bytes => "bytes",
     }
+}
+
+/// The values of the stack field `acquisition_family`: the families the
+/// classifier's one reading gives, each once, in the order of its routes.
+fn family_values() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, family) in nils_classify::family::ROUTE_FAMILIES {
+        if !out.iter().any(|f| f == family) {
+            out.push(family.to_string());
+        }
+    }
+    out
 }
 
 /// The fixed fields a grain carries beyond the catalogue's columns: what
@@ -437,6 +469,9 @@ fn fixed_fields() -> Vec<Field> {
             ("series", _) => ("series", path),
             ("stack", "id" | "stack_index" | "orientation" | "n_instances") => ("stack", path),
             ("stack", "day") => ("study", "day"),
+            // the stack's acquisition family, kept one row a stack that
+            // has one (`nils_classify::family::refresh`)
+            ("stack", "acquisition_family") => ("stack_family", "family"),
             ("stack", _) => ("stack_fingerprint", path),
             ("instance", _) => ("instance", path),
             ("event", "kind") => ("observation_type", "name"),
@@ -446,6 +481,10 @@ fn fixed_fields() -> Vec<Field> {
             _ => ("", path),
         };
         Field {
+            values: match (level, path) {
+                ("stack", "acquisition_family") => family_values(),
+                _ => Vec::new(),
+            },
             level: level.into(),
             path: path.into(),
             type_: ty.into(),
@@ -765,6 +804,24 @@ fn fixed_fields() -> Vec<Field> {
             true,
             "registry",
             "how many instances the stack holds",
+        ),
+        f(
+            "stack",
+            "acquisition_family",
+            "text",
+            Technical,
+            false,
+            true,
+            "registry",
+            "the acquisition family the stack is an image of, as the scans doors and the viewer \
+             group it: swi (every image of an SWI acquisition: its magnitude, phase, processed \
+             image, projections and reformats), symri (a SyMRI acquisition and what it computes), \
+             mix (an EPIMix or NeuroMix acquisition and its contrasts), stage (a STAGE acquisition \
+             and its maps); no value where the stack is of none. Read from the rules that \
+             recognised the acquisition, the decisions in force over them and the provenance, so \
+             it holds also where the image's own base, construct or provenance do not say it: \
+             the magnitude of an SWI is a T2*-weighted image like those of other gradient echoes, \
+             and this field is what tells it is the SWI's",
         ),
         f(
             "stack",
@@ -1498,6 +1555,7 @@ fn measure_fields(store: &mut Store) -> Result<Vec<Field>, Error> {
             format!("pipeline {}'s table {output}", f.pipeline)
         };
         out.push(Field {
+            values: Vec::new(),
             level: f.scope.clone(),
             path: format!("measure.{}.{}", f.pipeline, f.name),
             type_: if text { "text" } else { "number" }.into(),
@@ -1528,6 +1586,7 @@ fn measure_fields(store: &mut Store) -> Result<Vec<Field>, Error> {
     }
     for (scope, pipeline) in runs {
         out.push(Field {
+            values: Vec::new(),
             level: scope.clone(),
             path: format!("measure.{pipeline}.run"),
             type_: "integer".into(),
@@ -1548,6 +1607,7 @@ fn measure_fields(store: &mut Store) -> Result<Vec<Field>, Error> {
         // results of the unit, so "where the segmentation was accepted" is
         // one filter
         out.push(Field {
+            values: Vec::new(),
             level: scope.clone(),
             path: format!("measure.{pipeline}.checked"),
             type_: "text".into(),
@@ -1567,6 +1627,7 @@ fn measure_fields(store: &mut Store) -> Result<Vec<Field>, Error> {
         // record 57 P3 (Wave 7b A1): the comparability key of that run's
         // results, to group by where a pipeline's results hold several
         out.push(Field {
+            values: Vec::new(),
             level: scope.clone(),
             path: format!("measure.{pipeline}.key"),
             type_: "text".into(),
@@ -1742,6 +1803,11 @@ fn upload_ids(store: &mut Store) -> Result<BTreeSet<String>, Error> {
 }
 
 impl Catalog {
+    /// The pack the catalog was built from.
+    pub fn pack_in_force(&self) -> Option<&Pack> {
+        self.pack_in_force.as_ref().map(|p| &*p.0)
+    }
+
     /// Build the catalog from a registry and its pack.
     pub fn build(registry: &mut Registry, pack: &Pack) -> Result<Catalog, Error> {
         let epoch = registry.meta().epoch;
@@ -2050,6 +2116,7 @@ impl Catalog {
             datasets_stamp,
             caps: Caps::default(),
             schema_digest: nils_ask::schema::digest(),
+            pack_in_force: Some(PackInForce(std::sync::Arc::new(pack.clone()))),
         };
         // the default clause of each axis that has one, as a reading adds it
         let clauses: Vec<Option<Value>> = catalog
@@ -2236,6 +2303,11 @@ pub fn functions() -> Value {
 impl Names for Catalog {
     fn locale(&self) -> Locale {
         self.locale.clone()
+    }
+    fn freshen_families(&self, registry: &mut Registry) -> Result<(), String> {
+        nils_classify::family::refresh(registry.store(), self.pack_in_force())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
     fn field(&self, level: &str, path: &str) -> Option<FieldInfo> {
         self.fields

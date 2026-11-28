@@ -1785,6 +1785,7 @@ name = "nils-catalog"
 version = "1.0.0-beta.25"
 dependencies = [
  "nils-ask",
+ "nils-classify",
  "nils-dicom",
  "nils-pack",
  "nils-registry",
