@@ -436,14 +436,18 @@ fn the_clauses_left_out_are_a_few_and_none_once_the_time_is_spent() {
             assert!(d.zero_rows.is_some(), "{}", l.name);
             assert_eq!(emptied(&d), [], "{}: {:?}", l.name, d.warnings);
         }
-        // a diagnosis under a time: the statements it runs without the
-        // warning's own, then one fewer than it needs
+        // a diagnosis under a time. The empty set is one the answer can do
+        // without (no session may hold such a stack), so nothing explains
+        // it before the funnel and its clause is left out after it, on the
+        // counts' time: the statements it runs without the warning's own,
+        // then one fewer than it needs
         let text = doc(
             json!({
                 "base": {"grain": "stack", "where": [is("contrast_mix", "PD_T2star")]},
-                "item": {"grain": "stack", "from": "base", "where": [is("post_contrast", "given")]}
+                "item": {"grain": "stack", "from": "base", "where": [is("post_contrast", "given")]},
+                "visits": {"grain": "session", "has": [{"set": "item", "max": 0}]}
             }),
-            "item",
+            "visits",
             "count",
         );
         let mut run = |ends_at: Option<u32>| {
