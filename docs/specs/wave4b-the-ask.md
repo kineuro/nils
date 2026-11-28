@@ -551,7 +551,8 @@ is a `min` over that event set.
     `federated_scope`, `scheme_mismatch`, `selection_outdated`,
     `binding_dropped`, `missing_order`, `not_releasable`, `truncated`,
     `stale_options`, the warnings `sequence_before_where` and `sequence_inherited` (§5.4), and three
-    warnings only a diagnosis gives, `reversed_dates`, `narrow_value` and `emptied_by` (§10). Repair inserts a missing `{}`, wraps a lone clause and
+    warnings only a diagnosis gives, `reversed_dates`, `narrow_value` and `emptied_by` (§10). Repair inserts a missing `{}`, wraps a lone clause,
+    takes a clause out of a list of its own (1.0.0-beta.25) and
     maps operator and unit aliases; it never rewrites a value and never guesses
     among candidates. After it, where the text was authored, a value is read
     from the pack's vocabulary and the reading said (§4.3, a question
@@ -1631,7 +1632,15 @@ gold C fixture itself does). A bare `selection:<name>` is pinned to its
 current version by `pin_selections` before the hash is taken. Repair
 inserts a missing options map, wraps a lone clause or relation in its list,
 gives an order term without a direction `asc`, and maps operator and unit
-aliases; it never touches a value. The generated schema carries a description
+aliases; it never touches a value. Since 1.0.0-beta.25 it also takes a
+clause out of a list of its own: an item of a clause list (`where`,
+`columns`, the `by` of a group or of a relation) that is a list of exactly
+one clause, as YAML's `- [["=", ...]]` writes it, becomes that clause, and
+the repair says "unwrapped a clause written inside a list" at the item's
+path. One level only, and only the one clause: two clauses in one inner
+list are refused as before, and so is the same text at a door that does
+not repair. An argument of a clause is never looked at, so the value list
+of an `in` and the clauses of an `and` or an `or` stay as written. The generated schema carries a description
 on every node; the tightened one closes every struct with
 `additionalProperties: false` and lists the op table on the clause's first
 slot, and its digest is what `capabilities.ask` will carry. The four
