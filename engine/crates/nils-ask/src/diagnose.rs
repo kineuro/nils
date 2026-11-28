@@ -3330,7 +3330,23 @@ fn drawn_from<'a>(ask: &'a Ask, name: &'a str) -> Vec<&'a str> {
 /// the set came to nothing at hold together on no stack, and the message
 /// says both in the document's words and how many rows the set holds
 /// without it. Where none does, the set is empty for another reason, and
-/// where several do no one clause is to blame: nothing is said.
+/// where several do no one clause is to blame: this case says nothing.
+///
+/// The second case is a condition the words said of every item, which the
+/// author wrote on each and which holds on no row of one. Where the first
+/// case said nothing of a set, the clause the set came to nothing at keeps
+/// values of an axis, the same clause (the same text) is written in at
+/// least one other stack set of the document that holds rows after it
+/// ([`written_elsewhere`]), and the set holds rows with that clause left
+/// out, the clause is warned of at its own path: written on this set as
+/// on the others the message names, it holds on none of the rows the
+/// set's other conditions keep. Its count is one more clause left out,
+/// within [`EMPTIED_CLAUSES`]: in such a set the last statement of the
+/// bound is kept for it. Not warned of: a clause written in this set
+/// alone (the words put it on this item, and a count of nothing is the
+/// answer), a clause whose other copies are in sets that came to nothing
+/// too, and the clause a question is read with where it names no value of
+/// an axis. A set gets one warning at most.
 ///
 /// A set that is empty before any clause of its own is left: the set it
 /// is drawn from came to nothing, and that set is on the answer's path and
@@ -3417,6 +3433,16 @@ fn emptied_by(
                 others.push((*owner, i));
             }
         }
+        // the other stack sets that write the very clause this set came to
+        // nothing at and hold rows after it: the ground of the second
+        // case below, which costs no statement to know
+        let elsewhere = written_elsewhere(
+            ask,
+            &name,
+            &set.where_[emptied_at],
+            stage_counts,
+            counter.names,
+        );
         // each left out in turn: the rows the set then holds, none where
         // they are held back
         let mut unknown = false;
@@ -3425,8 +3451,10 @@ fn emptied_by(
             if counter.spent() && !own_time {
                 break 'sets;
             }
-            // the bound: the one clause is looked for among those left out
-            if left_out >= EMPTIED_CLAUSES {
+            // the bound: the one clause is looked for among those left out,
+            // and where the clause the set came to nothing at is one the
+            // other sets hold rows under, one statement is kept for it
+            if left_out >= EMPTIED_CLAUSES - usize::from(!elsewhere.is_empty()) {
                 break;
             }
             let mut without = ask.clone();
@@ -3442,38 +3470,23 @@ fn emptied_by(
                 continue;
             };
             left_out += 1;
-            // a count the early pass made is read, and not made again
-            let key = (name.clone(), owner.to_string(), i);
-            let rows = match counted.get(&key) {
-                Some(rows) => *rows,
-                None => {
-                    let v = variant(&without, &name, &step, Level::Count);
-                    // on a time of its own the statement has its cap and
-                    // nothing of the counts' time, spent or not
-                    let was = own_time.then(|| counter.on_own_time(emptied_statement_ms()));
-                    let count = counter.count(registry, &v);
-                    let cut = counter.spent();
-                    if let Some(was) = was {
-                        counter.on_the_counts_time(was);
-                        // past its cap, or not answered: whether this
-                        // clause frees the set is not known
-                        let (Ok(count), false) = (count, cut) else {
-                            unknown = true;
-                            continue;
-                        };
-                        counted.insert(key, count.rows);
-                        count.rows
-                    } else {
-                        let Ok(count) = count else {
-                            continue;
-                        };
-                        if cut {
-                            break 'sets;
-                        }
-                        counted.insert(key, count.rows);
-                        count.rows
-                    }
+            let rows = match rows_without(
+                counter,
+                registry,
+                &without,
+                &name,
+                &step,
+                (owner, i),
+                counted,
+                own_time,
+            ) {
+                Without::Rows(rows) => rows,
+                Without::NotKnown => {
+                    unknown = true;
+                    continue;
                 }
+                Without::NotAnswered => continue,
+                Without::Spent => break 'sets,
             };
             if rows != Some(0) {
                 frees.push((owner, i, rows));
@@ -3487,10 +3500,78 @@ fn emptied_by(
         if unknown {
             continue;
         }
+        let grain = set.grain.name();
         let [(owner, i, rows)] = frees.as_slice() else {
+            // The second case. No one other clause frees the set, and the
+            // clause it came to nothing at is written on other sets too,
+            // where it holds: a condition the words said of every item,
+            // which on this one holds on no row. Where the set holds rows
+            // without it, that is what emptied the set.
+            if elsewhere.is_empty() || left_out >= EMPTIED_CLAUSES {
+                continue;
+            }
+            if counter.spent() && !own_time {
+                break 'sets;
+            }
+            let mut without = ask.clone();
+            if let Some(lean) = without.sets.get_mut(&name) {
+                lean.where_.remove(emptied_at);
+            }
+            let Some(step) = without.sets.get(&name).and_then(|lean| {
+                steps(lean)
+                    .into_iter()
+                    .map(|(s, _)| s)
+                    .rfind(|s| *s != Step::Pick)
+            }) else {
+                continue;
+            };
+            left_out += 1;
+            let rows = match rows_without(
+                counter,
+                registry,
+                &without,
+                &name,
+                &step,
+                (&name, emptied_at),
+                counted,
+                own_time,
+            ) {
+                Without::Rows(rows) => rows,
+                Without::NotKnown | Without::NotAnswered => continue,
+                Without::Spent => break 'sets,
+            };
+            if rows == Some(0) {
+                continue;
+            }
+            let that = clause_text(&set.where_[emptied_at]);
+            let on = match elsewhere.as_slice() {
+                [first, second, third, fourth, rest @ ..] if !rest.is_empty() => format!(
+                    "{first}, {second}, {third}, {fourth} and {} more",
+                    rest.len()
+                ),
+                all => listed(all, "and"),
+            };
+            let kept = "the set's other conditions keep";
+            let holds = match rows {
+                Some(1) => format!("does not hold on the 1 {grain} {kept}"),
+                Some(n) => format!("holds on none of the {} {grain}s {kept}", grouped_digits(n)),
+                None => {
+                    format!("holds on none of the {grain}s {kept}, whose number is held back")
+                }
+            };
+            found.push(Issue {
+                code: Code::EmptiedBy,
+                path: format!("sets.{name}.where[{emptied_at}]"),
+                message: format!(
+                    "{name} keeps no {grain}: {that}, written on {name} as on {on}, {holds}."
+                ),
+                next: format!(
+                    "a condition the question's words say of all the items does not hold on {name}: leave sets.{name}.where[{emptied_at}] off {name} and say so in the answer; where the words put {that} on {name} itself, no {grain} holds it and none is the answer"
+                ),
+            });
             continue;
         };
-        let (Some(of), grain) = (ask.sets.get(*owner), set.grain.name()) else {
+        let Some(of) = ask.sets.get(*owner) else {
             continue;
         };
         let this = clause_text(&of.where_[*i]);
@@ -3558,6 +3639,97 @@ fn emptied_by(
         b.spent_in = None;
     }
     found
+}
+
+/// What a set holds with one clause left out ([`rows_without`]).
+enum Without {
+    /// The rows, none where their number is held back.
+    Rows(Option<i64>),
+    /// On a time of its own the count ran past its cap or did not answer:
+    /// whether the clause frees the set is not known.
+    NotKnown,
+    /// On the counts' time the statement did not answer.
+    NotAnswered,
+    /// The counts' time is spent.
+    Spent,
+}
+
+/// The rows `name` holds in `without`, the document with the clause `left`
+/// (its set and its place there) left out: read from `counted` where the
+/// count was made before, and made and kept there otherwise. On a time of
+/// its own ([`emptied_by`]) the statement has its cap and nothing of the
+/// counts' time, spent or not.
+#[allow(clippy::too_many_arguments)]
+fn rows_without(
+    counter: &mut Counter<'_>,
+    registry: &mut Registry,
+    without: &Ask,
+    name: &str,
+    step: &Step,
+    left: (&str, usize),
+    counted: &mut LeftOut,
+    own_time: bool,
+) -> Without {
+    let key = (name.to_string(), left.0.to_string(), left.1);
+    if let Some(rows) = counted.get(&key) {
+        return Without::Rows(*rows);
+    }
+    let v = variant(without, name, step, Level::Count);
+    let was = own_time.then(|| counter.on_own_time(emptied_statement_ms()));
+    let count = counter.count(registry, &v);
+    let cut = counter.spent();
+    if let Some(was) = was {
+        counter.on_the_counts_time(was);
+        let (Ok(count), false) = (count, cut) else {
+            return Without::NotKnown;
+        };
+        counted.insert(key, count.rows);
+        return Without::Rows(count.rows);
+    }
+    let Ok(count) = count else {
+        return Without::NotAnswered;
+    };
+    if cut {
+        return Without::Spent;
+    }
+    counted.insert(key, count.rows);
+    Without::Rows(count.rows)
+}
+
+/// The other stack sets of a document that write the very clause `clause`
+/// of `name` (the same text) and hold rows after it, by `stage_counts`:
+/// none where the clause keeps no values of an axis it writes out
+/// ([`value_filter`]), and none for the clause a question is read with
+/// where it names no value of the axis, which is one clause at a root and
+/// not a condition written on each item.
+fn written_elsewhere(
+    ask: &Ask,
+    name: &str,
+    clause: &Clause,
+    stage_counts: &StageCounts,
+    names: &dyn Names,
+) -> Vec<String> {
+    if value_filter(clause, names).is_none()
+        || crate::reading::counted_by_default(clause, names).is_some()
+    {
+        return Vec::new();
+    }
+    let text = clause_text(clause);
+    let label = format!("where {text}");
+    ask.sets
+        .iter()
+        .filter(|(other, of)| {
+            other.as_str() != name
+                && !other.contains("__")
+                && of.grain == Grain::Stack
+                && of.where_.iter().any(|c| clause_text(c) == text)
+                && stage_counts
+                    .get(&((*other).clone(), label.clone()))
+                    .and_then(|c| c.0)
+                    .is_some_and(|n| n > 0)
+        })
+        .map(|(other, _)| other.clone())
+        .collect()
 }
 
 /// The next call where the counts ran past their time: the job path, by the
