@@ -1125,7 +1125,21 @@ must not guess them (C20, D36):
   because the set it is drawn from is, of a set a quasi identifying field
   chose the rows of, and where keys are asked. The funnel goes on as
   before for those. The clauses left out before the funnel count within
-  the four of a document, and are not left out again after it.
+  the four of a document, and are not left out again after it. They are
+  left out on a time of their own (1.0.0-beta.25): counting the sets can
+  take all the time the counts have, and the clauses were then never
+  tried, so the step came without the clause. Each has three seconds at
+  most, whatever is left of the counts' time, and the counts get their
+  time as if the clauses had not been tried: a diagnosis that explains a
+  count of nothing may so answer up to twelve seconds after the time its
+  door gives the counts. Where the count of a clause runs past its three
+  seconds, whether that clause frees the set is not known, and nothing
+  is warned of for the set: the clause that does free it may not be the
+  only one. With time left after the funnel, that clause is tried again
+  there. And where the counts' time ends while the sets themselves are
+  counted, the sets counted before that are read all the same: one of
+  them found empty is explained, since the answer holds nothing whatever
+  the others hold.
 - **preview**: 10 rows or the count, by level.
 - **describe**: one deterministic sentence per set in deal breaker order
   (membership, then counts, then sameness), the conventions block (windows in
