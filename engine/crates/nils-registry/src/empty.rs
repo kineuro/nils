@@ -60,6 +60,9 @@ pub const STACK_TABLES: &[(&str, Row)] = &[
     // the same rows, one a stack, beside its series and its fingerprint
     // columns (`crate::stack_axis`)
     ("stack_axis", Row::Read),
+    // the stack's acquisition family, read from its evidence, the
+    // decisions over it and its provenance (`nils_classify::family`)
+    ("stack_family", Row::Goes),
     ("classification_evidence", Row::Goes),
     ("classification_vote", Row::Goes),
     ("pick_stack", Row::Keeps("a pick names it")),

@@ -9210,6 +9210,44 @@ third|S-0003|1.2.9.G|1.2.9.G.1|20260701|t1 late|Philips";
     assert_eq!(made, LIMIT, "the sweep made {made} requests");
 }
 
+/// Each stack's acquisition family as a question reads it (the stack
+/// field `acquisition_family`), by stack, null where the stack is of none.
+fn families_asked(
+    server: &Server,
+    token: Option<&str>,
+) -> std::collections::BTreeMap<i64, serde_json::Value> {
+    let ask = r#"{"document": {"ast_version": 1, "sets": {"all": {"grain": "stack"}}, "out": {"set": "all", "level": "record", "columns": [["field", {}, "id"], ["field", {}, "acquisition_family"]]}}}"#;
+    let (status, ran) = server.request("POST", "/api/ask/run", Some(ask), token);
+    assert_eq!(status, 200, "{ran}");
+    ran["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("rows: {ran}"))
+        .iter()
+        .map(|r| {
+            let r = r.as_array().unwrap();
+            (
+                r[r.len() - 2].as_i64().unwrap_or_else(|| panic!("{ran}")),
+                r[r.len() - 1].clone(),
+            )
+        })
+        .collect()
+}
+
+/// Each stack's acquisition family as a scans door says it, by stack.
+fn families_said(doc: &serde_json::Value) -> std::collections::BTreeMap<i64, serde_json::Value> {
+    doc["scans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["stack"].as_i64().unwrap(),
+                s["acquisition_family"].clone(),
+            )
+        })
+        .collect()
+}
+
 /// Families (2026-10-14): each scan of the scans doors, a dataset's and
 /// Browse's, carries the acquisition family the pack's routes recognised in
 /// it, from the rule set its evidence cites, so an acquisition's own images
@@ -9423,7 +9461,12 @@ fn families_sweep(dsn: Option<&str>) {
         reviewer,
     );
     assert_eq!(status, 200, "{visits}");
+    // a question reads of every stack the family the doors say (the stack
+    // field `acquisition_family`, engine 1.0.0-beta.26)
+    let asked = families_asked(&server, reviewer);
     server.finish();
+    assert_eq!(asked, families_said(&dataset), "{dataset}");
+    assert_eq!(asked.len(), 7, "{asked:?}");
     let one = &visits["visits"][0];
     let kinds: std::collections::BTreeMap<String, i64> = one["kinds"]
         .as_array()
@@ -9517,6 +9560,10 @@ fn families_sweep(dsn: Option<&str>) {
             store.qualified("decision")
         ))
         .unwrap();
+    // a door that writes a decision advances the epoch with its audit row,
+    // which is what tells an answer kept before it from one asked after
+    // it; the row written by hand here says so the same way
+    nils_registry::home::next_epoch_in(&mut store).unwrap();
     drop(store);
     let server = Server::start(
         &home,
@@ -9538,7 +9585,12 @@ fn families_sweep(dsn: Option<&str>) {
     assert_eq!(status, 200, "{visits}");
     let (status, dataset) = server.request("GET", "/api/datasets/exam/scans", None, reviewer);
     assert_eq!(status, 200, "{dataset}");
+    // and a question asked after the decision reads the phase as the
+    // doors now say it: of no family
+    let asked = families_asked(&server, reviewer);
     server.finish();
+    assert_eq!(asked, families_said(&dataset), "{dataset}");
+    assert_eq!(asked[&phase], serde_json::Value::Null, "{asked:?}");
     let kinds: std::collections::BTreeMap<String, i64> = visits["visits"][0]["kinds"]
         .as_array()
         .unwrap()

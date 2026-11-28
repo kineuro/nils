@@ -2,6 +2,31 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [pack-mri-v1.5.2] - 2026-11-28
+
+The MRI pack 1.5.2: the family files name each image of an acquisition by the acquisition it belongs to, so a question can ask for the magnitude of an SWI, the T1 map of a SyMRI or the phase of a STAGE and get that image and no look-alike. It relies on engine 1.0.0-beta.26, which reads the stack field `acquisition_family` (`engine: ">=1.0.0-beta.26, <2.0.0"`). No rule changes: no stack is sorted differently.
+
+### Added
+
+- A family file for STAGE (`families/stage.yml`), written from the pack's STAGE route: the two echoes as acquired (the proton-density-weighted and the T1-weighted magnitude, and their phase) and what STAGE computed from them, which the route files as magnitude or phase. It says that the pack does not tell the computed maps of a STAGE apart, and where a question that needs one reads it from.
+
+### Changed
+
+- The images of an SWI acquisition are asked by the acquisition family. A model asked for "the magnitude of the SWI" wrote base T2*w, original acquisition, not a phase, which across a registry also takes the magnitudes of MEDIC, BOLD, multi-echo and plain gradient echoes; requiring the construct Magnitude misses the makers that write none. In `families/swi.yml` every product (the magnitude, the phase, the real and imaginary parts, the processed image, the minIP, the MIP, the reformat, the QSM and the R2* map) now holds `acquisition_family = swi` beside the clause that singles it out, the magnitude's note says why, and the examples ask that way.
+- One product per image in the families whose route the engine knows. `families/synthetic-mri.yml` lists each synthetic contrast (T1w, T2w, PDw, T2 FLAIR, T1 FLAIR, DIR, PSIR, STIR), each map (T1, T2, PD, R1, R2, the map set, B1, myelin, tissue) and each raw component (magnitude, phase, real) as a product of its own, where it grouped several; `families/epi-multicontrast.yml` lists each block by its contrast and, where two exams read one contrast out differently, its readout. Each product says what the image is and how it differs from its siblings, and its clauses are the family and what sets it apart. The dispositions are the ones the rules of 1.5.1 give: every synthetic contrast and every map is scanner derived.
+- The descriptions of the constructs `Magnitude` and `Phase` and of the bases `T2starw` and `SWI` say that the images of an acquisition are asked by the acquisition family.
+
+## [1.0.0-beta.26] - 2026-11-28
+
+The twenty-sixth engine beta: a question can name the acquisition a stack is an image of. It ships the MRI pack 1.5.2.
+
+After the update, the registry is brought to schema 120, which adds an empty table; the engine fills it at the first request its ask doors serve.
+
+### Added
+
+- The stack field `acquisition_family`: `swi`, `symri`, `mix` or `stage`, and no value where the stack is of none. The scans doors, a release's names and the viewer have long grouped the images of one acquisition (an SWI's magnitude, phase, processed image and projections; a SyMRI acquisition and what it computes; the blocks of an EPIMix or NeuroMix; a STAGE's echoes and outputs) by one reading: the rules that recognised the acquisition, the decisions in force over them, and the provenance. A question had no word for it, and "the magnitude of the SWI" was written as a T2*-weighted original that is no phase, which is also the magnitude of every other gradient echo. The field is that same reading, stack for stack: `["=", {}, ["field", {}, "acquisition_family"], "swi"]`. The catalog lists it with its values (`values`, on this field alone) and a description.
+- The reading is kept in a table (`stack_family`, schema 120) that the reading itself fills, with a mark of what it was built from: the pack, the epoch, the decisions, the review groups' members, the newest evidence row and the newest job. Before the first statement of a question that reads the field the mark is compared, and where it moved every stack's family is read again, so a question asked after a decision or a sort reads what the scans doors say at that moment. A question that does not read the field pays nothing.
+
 ## [1.0.0-beta.25] - 2026-11-28
 
 The twenty-fifth engine beta: a count of nothing comes with the clause that emptied the set also where counting the sets took all the time the counts had, and also where that clause is a condition written on every item that holds on none of one. The MRI pack is unchanged.

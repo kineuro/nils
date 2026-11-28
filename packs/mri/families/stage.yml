@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+family: stage
+label: 'STAGE (strategically acquired gradient echo)'
+terms: ['STAGE', 'strategically acquired gradient echo']
+summary: 'A multi-echo gradient echo acquired twice, at a low and a high flip angle, from which the scanner computes further images. One acquisition leaves the echoes as acquired (a proton-density-weighted and a T1-weighted magnitude, and their phase) and what STAGE computed from them, which the pack files as magnitude or phase. Every image of it has the acquisition family stage. The echoes as acquired are original acquisitions; what STAGE computed is scanner derived.'
+products:
+  - id: pd-echo
+    what: 'The magnitude of an echo STAGE acquired at its low flip angle, the proton-density-weighted one of its two gradient echoes. Base PDw.'
+    acquired: true
+    where:
+      - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+      - ['=', {}, ['axis', {}, 'base'], 'PDw']
+      - ['not', {}, ['has', {}, ['axis', {}, 'construct'], 'Phase']]
+      - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
+    note: 'STAGE acquires two dual-echo gradient echoes at two flip angles and names each for its weighting; the name, not the echo train, gives an acquired echo its base. The base tells it from the T1-weighted echo, and the disposition from what STAGE computed.'
+  - id: t1-echo
+    what: 'The magnitude of an echo STAGE acquired at its high flip angle, the T1-weighted one of its two gradient echoes. Base T1w.'
+    acquired: true
+    where:
+      - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+      - ['=', {}, ['axis', {}, 'base'], 'T1w']
+      - ['not', {}, ['has', {}, ['axis', {}, 'construct'], 'Phase']]
+      - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
+  - id: acquired-phase
+    what: 'The phase of an echo STAGE acquired. No base contrast.'
+    acquired: true
+    where:
+      - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+      - ['has', {}, ['axis', {}, 'construct'], 'Phase']
+      - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
+    note: 'The family tells it from the phase of an SWI acquisition and of a synthetic MRI acquisition.'
+  - id: computed-image
+    what: 'An image STAGE computed from its echoes that is not a phase. The route files every such output with the construct Magnitude and does not tell one of STAGE''s maps or enhanced images from another.'
+    acquired: false
+    where:
+      - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+      - ['has', {}, ['axis', {}, 'construct'], 'Magnitude']
+      - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
+    note: 'Which output a computed image is (a map, a weighted image) is not on the axes: read the series description where a question needs one of them, and say that it was read from the name.'
+  - id: computed-phase
+    what: 'A phase image STAGE computed from its echoes.'
+    acquired: false
+    where:
+      - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+      - ['has', {}, ['axis', {}, 'construct'], 'Phase']
+      - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
+ask:
+  - words: 'visits with a STAGE acquisition'
+    sets: |
+      stage_any:
+        grain: stack
+        where:
+          - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+      visits:
+        grain: session
+        has: [{set: stage_any, min: 1}]
+    note: 'One acquisition leaves many stacks: count visits.'
+  - words: 'the STAGE phase images as acquired'
+    sets: |
+      stage_phase:
+        grain: stack
+        where:
+          - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+          - ['has', {}, ['axis', {}, 'construct'], 'Phase']
+          - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
+  - words: 'the proton-density-weighted echo of the STAGE'
+    sets: |
+      stage_pd:
+        grain: stack
+        where:
+          - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
+          - ['=', {}, ['axis', {}, 'base'], 'PDw']
+          - ['not', {}, ['has', {}, ['axis', {}, 'construct'], 'Phase']]
+          - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
+    note: 'The acquired echo, not a proton density map: the pack does not tell the maps STAGE computes apart.'
+raw:
+  - field: text_series_description
+    what: 'Which of its outputs a computed STAGE image is: the series is named for the map or the enhanced image, and the axes file them all as magnitude. Read it as header text, never as a sorting value.'

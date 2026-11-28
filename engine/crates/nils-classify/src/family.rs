@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use nils_pack::Pack;
 use nils_registry::review::{rank, value_set};
-use nils_registry::store::{Error as StoreError, Store};
+use nils_registry::schema::table;
+use nils_registry::store::{Error as StoreError, Insert, Param, Store};
 
 /// The pack's routes whose acquisitions are grouped as a family, by the
 /// name of the rule set, and the family each makes: SyMRI's, SWI's, the mix
@@ -484,6 +485,159 @@ pub fn families_with(
         }
     }
     Ok(out)
+}
+
+/// The registry's meta key the kept families' mark is written under.
+pub const MARK_KEY: &str = "families_fresh";
+
+/// What a [`refresh`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refreshed {
+    /// Whether the table was made again; false where its mark stood.
+    pub rebuilt: bool,
+    /// How many stacks it holds a family of, where it was made again.
+    pub stacks: usize,
+}
+
+/// What the kept families (`stack_family`) are built from, as one text
+/// that moves when any of it does:
+///
+/// - the pack the values are read by (its name and version, `none` with
+///   no pack);
+/// - the epoch, which every act that changes a judgement advances
+///   (`nils_registry::audit::record`): a decision put in force or
+///   withdrawn, a commit of staged ones, a merge, a fold;
+/// - the decisions themselves: how many there are, the newest, and how
+///   many are withdrawn, staged and committed, so a decision written by a
+///   door that moves no epoch is seen too;
+/// - the review groups' members (how many, the newest, the sum of their
+///   stacks), which say whom a group's decision reaches;
+/// - the newest evidence row and the newest job: a sort, a pass or a
+///   fingerprint run writes one or both.
+///
+/// A few reads, each of a small table or of the end of a key. What it does
+/// not see is a row of one of these tables changed in place by something
+/// that is not the engine; [`rebuild`] is for that.
+pub fn mark(store: &mut Store, pack: Option<&Pack>) -> Result<String, StoreError> {
+    let epoch = nils_registry::home::get_meta(store, "epoch")?.unwrap_or_else(|| "0".into());
+    let (decision, member, evidence, job) = (
+        store.qualified("decision"),
+        store.qualified("review_member"),
+        store.qualified("classification_evidence"),
+        store.qualified("job"),
+    );
+    let mut numbers = |sql: String, columns: usize| -> Result<String, StoreError> {
+        let rows = store.query(&sql, &[])?;
+        let r = rows
+            .first()
+            .ok_or_else(|| StoreError::Message("no count to mark the families by".into()))?;
+        let mut out = Vec::new();
+        for i in 0..columns {
+            out.push(r.opt_int(i)?.unwrap_or(0).to_string());
+        }
+        Ok(out.join("."))
+    };
+    let decisions = numbers(
+        format!(
+            "SELECT COUNT(*), COALESCE(MAX(id), 0), COUNT(withdrawn_at), COUNT(staged_at), \
+             COUNT(committed_at) FROM {decision}"
+        ),
+        5,
+    )?;
+    let members = numbers(
+        format!(
+            "SELECT COUNT(*), COALESCE(MAX(id), 0), \
+             CAST(COALESCE(SUM(stack_id), 0) AS BIGINT) FROM {member}"
+        ),
+        3,
+    )?;
+    let written = numbers(
+        format!(
+            "SELECT (SELECT COALESCE(MAX(id), 0) FROM {evidence}), \
+             (SELECT COALESCE(MAX(id), 0) FROM {job})"
+        ),
+        2,
+    )?;
+    Ok(format!(
+        "{} {epoch} {decisions} {members} {written}",
+        pack.map_or_else(|| "none".to_string(), Pack::id)
+    ))
+}
+
+/// The kept families brought up to date: where the mark of what they were
+/// built from ([`mark`]) is the one kept beside them, nothing is done;
+/// where it moved, or none is kept (a registry just brought to schema
+/// 120), every stack's family is read again ([`rebuild`]). The mark is
+/// taken before the sources are read, so a write that lands while they are
+/// read leaves a mark that differs from the one kept.
+///
+/// Called before a question reads the stack field `acquisition_family`,
+/// on the registry's own connection, so the field is the reading the scans
+/// doors give at that moment, the decisions in force included.
+pub fn refresh(store: &mut Store, pack: Option<&Pack>) -> Result<Refreshed, StoreError> {
+    let now = mark(store, pack)?;
+    if nils_registry::home::get_meta(store, MARK_KEY)?.as_deref() == Some(now.as_str()) {
+        return Ok(Refreshed {
+            rebuilt: false,
+            stacks: 0,
+        });
+    }
+    rebuild_under(store, pack, &now)
+}
+
+/// Every stack's family read again and kept, whatever the mark says.
+pub fn rebuild(store: &mut Store, pack: Option<&Pack>) -> Result<Refreshed, StoreError> {
+    let now = mark(store, pack)?;
+    rebuild_under(store, pack, &now)
+}
+
+fn rebuild_under(
+    store: &mut Store,
+    pack: Option<&Pack>,
+    now: &str,
+) -> Result<Refreshed, StoreError> {
+    // the provenance the rules gave each stack, as the scans doors read
+    // it: the first of its rows that holds a value
+    let mut provenance: HashMap<i64, String> = HashMap::new();
+    let axis = store.qualified("classification_axis");
+    for r in store.query(
+        &format!(
+            "SELECT stack_id, value FROM {axis} WHERE axis = 'provenance'              AND value IS NOT NULL ORDER BY id"
+        ),
+        &[],
+    )? {
+        provenance
+            .entry(r.int(0)?)
+            .or_insert_with(|| r.text(1).unwrap_or("").to_string());
+    }
+    let families = families_of(store, pack, None, &|s| provenance.get(&s).cloned())?;
+    let mut rows: Vec<(i64, &'static str)> = families.into_iter().collect();
+    rows.sort_unstable();
+    let kept = store.qualified("stack_family");
+    store.begin()?;
+    let written = (|| -> Result<(), StoreError> {
+        store.batch(&format!("DELETE FROM {kept}"))?;
+        for chunk in rows.chunks(5_000) {
+            let chunk: Vec<Vec<Param>> = chunk
+                .iter()
+                .map(|(stack, family)| vec![Param::Int(*stack), Param::from(*family)])
+                .collect();
+            store.insert(
+                &Insert::new(table("stack_family"), &["stack_id", "family"]),
+                &chunk,
+            )?;
+        }
+        nils_registry::home::set_meta(store, MARK_KEY, now)
+    })();
+    if let Err(e) = written {
+        store.rollback().ok();
+        return Err(e);
+    }
+    store.commit()?;
+    Ok(Refreshed {
+        rebuilt: true,
+        stacks: rows.len(),
+    })
 }
 
 /// The word a descriptive name spells a family with.

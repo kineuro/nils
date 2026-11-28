@@ -259,11 +259,41 @@ pub(crate) struct Runner<'a> {
     pub(crate) reader: Option<&'a mut Store>,
     /// Record 48, D1 of the move: the scope reads sealed stacks.
     pub(crate) unsealed: bool,
-    /// Whether the session cache has been brought up to date for this
-    /// question: done once, before its first statement that reads a
-    /// session. A cell, so that the runners one question makes one after
-    /// another (a funnel lists its statements, then counts them) share it.
-    pub(crate) sessions_fresh: &'a std::cell::Cell<bool>,
+    /// What has been brought up to date for this question: each done
+    /// once, before its first statement that reads it. Cells, so that the
+    /// runners one question makes one after another (a funnel lists its
+    /// statements, then counts them) share them.
+    pub(crate) sessions_fresh: &'a Fresh,
+}
+
+/// What a question brought up to date before its statements read it: the
+/// session cache, and the stacks' kept acquisition families.
+#[derive(Debug, Default)]
+pub(crate) struct Fresh {
+    sessions: std::cell::Cell<bool>,
+    families: std::cell::Cell<bool>,
+}
+
+impl Fresh {
+    /// Whether the session cache has been brought up to date.
+    pub(crate) fn get(&self) -> bool {
+        self.sessions.get()
+    }
+
+    fn set(&self, fresh: bool) {
+        self.sessions.set(fresh);
+    }
+}
+
+/// Whether a statement reads the stacks' kept acquisition families: every
+/// read of one goes through `stack_family`, by that name on either
+/// backend.
+fn reads_families(compiled: &Compiled) -> bool {
+    compiled.sql.contains("stack_family")
+        || compiled
+            .list_guard
+            .as_deref()
+            .is_some_and(|g| g.contains("stack_family"))
 }
 
 /// Whether a statement reads the session cache: every read of a session,
@@ -354,6 +384,17 @@ impl Runner<'_> {
                 ))
             })?;
             self.sessions_fresh.set(true);
+        }
+        // The same for the stacks' acquisition families, which a decision
+        // or a sort moves: brought up to date by whoever serves the names,
+        // once a question, before its first statement that reads them.
+        if !self.sessions_fresh.families.get() && reads_families(compiled) {
+            self.names.freshen_families(registry).map_err(|e| {
+                RunError::Message(format!(
+                    "the acquisition families are out of date and could not be read again: {e}"
+                ))
+            })?;
+            self.sessions_fresh.families.set(true);
         }
         Ok(())
     }
@@ -472,7 +513,7 @@ pub fn cached(
         } else {
             validate(&ask, names, scope).map_err(AskError::Invalid)?
         };
-        let sessions_fresh = std::cell::Cell::new(false);
+        let sessions_fresh = Fresh::default();
         let mut runner = Runner {
             names,
             scheme,
@@ -552,7 +593,7 @@ fn run_at(registry: &mut Registry, req: Request<'_>, depth: usize) -> Result<Out
     };
     // the sessions first: a build that writes one moves the epoch, and a
     // handle source kept before it is then at another epoch
-    let sessions_fresh = std::cell::Cell::new(false);
+    let sessions_fresh = Fresh::default();
     Runner {
         names: req.names,
         scheme: req.scheme,

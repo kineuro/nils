@@ -82,6 +82,21 @@ impl AskState {
             let pack = self.pack.as_ref().expect("the pack");
             let catalog = Catalog::build(registry, pack)
                 .map_err(|e| Reply::error(500, format!("the catalog: {e}")))?;
+            // A registry just brought to schema 120 keeps no stack's
+            // acquisition family yet (the migration cannot read them: the
+            // reading is the classifier's, by the pack). They are read here
+            // once, at the first request the ask doors serve, so the first
+            // question that names the field does not wait for it. From
+            // then on a question that reads the field brings them up to
+            // date itself (`Names::freshen_families`).
+            let kept =
+                nils_registry::home::get_meta(registry.store(), nils_classify::family::MARK_KEY)
+                    .map_err(|e| Reply::error(500, e.to_string()))?;
+            if kept.is_none()
+                && let Err(e) = nils_classify::family::refresh(registry.store(), Some(pack))
+            {
+                eprintln!("nils: the stacks' acquisition families could not be read: {e}");
+            }
             self.catalog = Some((epoch, catalog));
         } else if let Some((_, catalog)) = self.catalog.as_mut() {
             // Wave 7a: a dataset is added, moved or retired without the

@@ -7,6 +7,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::Dir;
 
 const MANIFEST: &str = "\
@@ -1537,6 +1539,162 @@ fn the_shipped_pack_s_families_load() {
     let mut ids: Vec<&str> = names.clone();
     ids.dedup();
     assert_eq!(ids.len(), names.len());
+}
+
+/// The name and the value a clause holds a stack to (`=`, `has`, or an
+/// `in` with its list as one token), by `axis` or `field`; none for any
+/// other clause.
+fn held_to(clause: &serde_json::Value) -> Option<(String, String)> {
+    let c = clause.as_array()?;
+    let op = c.first()?.as_str()?;
+    if !matches!(op, "=" | "has" | "in") || c.len() != 4 {
+        return None;
+    }
+    let of = c[2].as_array()?;
+    if !matches!(of.first()?.as_str()?, "axis" | "field") {
+        return None;
+    }
+    let name = of.get(2)?.as_str()?.to_string();
+    let value = match &c[3] {
+        serde_json::Value::String(v) => v.clone(),
+        serde_json::Value::Array(list) => list
+            .iter()
+            .map(|v| v.as_str().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("|"),
+        _ => return None,
+    };
+    Some((name, value))
+}
+
+/// The names and values some clauses hold a stack to.
+type Held = BTreeSet<(String, String)>;
+
+/// What a product's clauses require of a stack and what they rule out
+/// (`not` over a clause [`held_to`] reads).
+fn required_and_excluded(product: &nils_pack::families::Product) -> (Held, Held) {
+    let mut required = BTreeSet::new();
+    let mut excluded = BTreeSet::new();
+    for clause in &product.where_ {
+        if let Some(held) = held_to(clause) {
+            required.insert(held);
+        } else if clause.get(0).and_then(|o| o.as_str()) == Some("not")
+            && let Some(held) = clause.get(2).and_then(held_to)
+        {
+            excluded.insert(held);
+        }
+    }
+    (required, excluded)
+}
+
+/// The four families whose acquisitions the engine groups (the stack field
+/// `acquisition_family`) say what each image of the acquisition is and how
+/// to tell it from its siblings, so a question can name one of them. Held
+/// here on the shipped pack:
+///
+/// - the products of such a family hold the family's value;
+/// - no two products of a family file have the same clauses;
+/// - each product that holds the family is set apart from every sibling
+///   by a value: one it requires that the sibling does not, or one it
+///   rules out that the sibling requires;
+/// - every construct a rule of the family's route writes is said by some
+///   product, in its clauses or in its words, so an image the route learns
+///   to write fails here until the family file says what it is. The three
+///   constructs that qualify an image and name none (a copy without
+///   distortion correction, a maker's original, the echoes combined) are
+///   not asked for.
+#[test]
+fn the_products_of_a_route_s_family_are_told_apart_and_say_what_the_route_writes() {
+    const QUALIFIERS: [&str; 3] = ["ND", "ORIG", "EchoCombined"];
+    let dir = common::shipped_mri();
+    let pack = nils_pack::load(&dir, None).unwrap_or_else(|e| panic!("{e}"));
+    for (value, route) in [
+        ("swi", "swi"),
+        ("symri", "symri"),
+        ("mix", "epimix"),
+        ("stage", "stage"),
+    ] {
+        let of_family = |p: &nils_pack::families::Product| {
+            required_and_excluded(p)
+                .0
+                .contains(&("acquisition_family".to_string(), value.to_string()))
+        };
+        let files: Vec<&nils_pack::families::Family> = pack
+            .families
+            .iter()
+            .filter(|f| f.products.iter().any(of_family))
+            .collect();
+        assert_eq!(files.len(), 1, "{value}: one family file holds the family");
+        let family = files[0];
+        for (i, a) in family.products.iter().enumerate() {
+            for b in &family.products[i + 1..] {
+                assert_ne!(
+                    a.where_, b.where_,
+                    "{}: {} and {}",
+                    family.family, a.id, b.id
+                );
+            }
+        }
+        let products: Vec<&nils_pack::families::Product> =
+            family.products.iter().filter(|p| of_family(p)).collect();
+        assert!(products.len() >= 2, "{}", family.family);
+        for a in &products {
+            let (required, excluded) = required_and_excluded(a);
+            // the family and one clause more
+            assert!(
+                required.len() + excluded.len() >= 2,
+                "{}: {}",
+                family.family,
+                a.id
+            );
+            for b in &products {
+                if a.id == b.id {
+                    continue;
+                }
+                let theirs = required_and_excluded(b).0;
+                assert!(
+                    required.iter().any(|r| !theirs.contains(r))
+                        || excluded.iter().any(|x| theirs.contains(x)),
+                    "{}: nothing {} holds sets it apart from {}",
+                    family.family,
+                    a.id,
+                    b.id
+                );
+            }
+        }
+        // what the route's rules write for the construct
+        let text = std::fs::read_to_string(dir.join("rules").join(format!("{route}.yml"))).unwrap();
+        let rules: serde_json::Value = serde_saphyr::from_str(&text).unwrap();
+        let mut written: BTreeSet<String> = BTreeSet::new();
+        for (_, rule) in rules["rules"].as_object().expect("rules") {
+            for v in rule["set"]["construct"].as_array().into_iter().flatten() {
+                let v = v.as_str().or_else(|| v["value"].as_str()).expect("a value");
+                if !QUALIFIERS.contains(&v) {
+                    written.insert(v.to_string());
+                }
+            }
+        }
+        assert!(!written.is_empty(), "{route}");
+        for construct in &written {
+            let said = products.iter().any(|p| {
+                let (required, excluded) = required_and_excluded(p);
+                let held = ("construct".to_string(), construct.clone());
+                let word = |t: &str| {
+                    t.split(|c: char| !c.is_ascii_alphanumeric())
+                        .any(|w| w == construct)
+                };
+                required.contains(&held)
+                    || excluded.contains(&held)
+                    || word(&p.what)
+                    || p.note.as_deref().is_some_and(word)
+            });
+            assert!(
+                said,
+                "{}: no product says the construct {construct}, which the route {route} writes",
+                family.family
+            );
+        }
+    }
 }
 
 #[test]

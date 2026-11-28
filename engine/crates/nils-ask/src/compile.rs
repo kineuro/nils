@@ -652,6 +652,8 @@ struct Needs {
     /// A column of a stack's fingerprint that its row of the read model
     /// does not carry.
     fingerprint: bool,
+    /// The stack's kept acquisition family (`stack_family`).
+    family: bool,
 }
 
 /// Whether a term's SQL reads a column of the relation `alias` names.
@@ -752,6 +754,8 @@ fn alias_of(table: &str) -> Option<&'static str> {
         "series_pet" => "spt",
         "stack" => "st",
         "stack_fingerprint" => "f",
+        // the stack's acquisition family, kept one row a stack that has one
+        "stack_family" => "fam",
         "instance" => "i",
         "event" => "e",
         "observation_type" => "ot",
@@ -1251,6 +1255,14 @@ impl<'a> Builder<'a> {
                         more.push_str(&format!(
                             " JOIN {} f ON f.stack_id = xa.stack_id",
                             q(self, "stack_fingerprint")
+                        ));
+                    }
+                    // a stack in no family has no row, and is in the set
+                    // all the same
+                    if needs.family {
+                        more.push_str(&format!(
+                            " LEFT JOIN {} fam ON fam.stack_id = xa.stack_id",
+                            q(self, "stack_family")
                         ));
                     }
                     (
@@ -2370,6 +2382,7 @@ impl<'a> Builder<'a> {
                     needs.session |= x.contains("sc.") || x.starts_with("sl.");
                     needs.stack |= reads_alias(x, "st");
                     needs.fingerprint |= reads_alias(x, "f");
+                    needs.family |= reads_alias(x, "fam");
                 }
                 needs.session |= t.holder == Some(Holder::Session);
             }

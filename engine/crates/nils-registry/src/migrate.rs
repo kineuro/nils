@@ -11,7 +11,7 @@ use crate::schema::{self, ID_TYPES, Table, linkage_tables, registry_tables};
 use crate::store::{Error, Param, Store};
 
 /// The version this binary writes.
-pub const SCHEMA_VERSION: i64 = 119;
+pub const SCHEMA_VERSION: i64 = 120;
 
 /// Which of the two stores a migration runs against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -530,7 +530,28 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 119,
         apply: a_stack_set_is_read_from_one_row,
     },
+    Migration {
+        version: 120,
+        apply: a_stack_s_acquisition_family_is_kept,
+    },
 ];
+
+/// The acquisition family of each stack is kept in a table of its own
+/// (`stack_family`), which a question reads as the stack field
+/// `acquisition_family`. The table is added empty, and whoever may read
+/// the stacks' rows of the read model may read it. It is filled by the
+/// reading the scans doors use, which needs the classifier and the pack
+/// and so cannot run here: the engine fills it at the first question it is
+/// asked after the update, and before any statement that reads the field
+/// (`nils_classify::family::refresh`).
+fn a_stack_s_acquisition_family_is_kept(store: &mut Store, kind: Kind) -> Result<(), Error> {
+    if kind != Kind::Registry {
+        return Ok(());
+    }
+    add_tables(store, kind, &["stack_family"])?;
+    let readers = readers_of(store, "stack_axis")?;
+    grant_read(store, "stack_family", &readers)
+}
 
 /// The row of a stack carries its series and the fingerprint columns a
 /// question filters stacks on (`crate::stack_axis`, 2026-11-13), so that a
