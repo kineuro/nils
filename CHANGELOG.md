@@ -2,6 +2,14 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [1.0.0-beta.25] - 2026-11-28
+
+The twenty-fifth engine beta: a count of nothing comes with the clause that emptied the set also where counting the sets took all the time the counts had. The MRI pack is unchanged.
+
+### Fixed
+
+- The clause that emptied a set is looked for on a time of its own. A diagnosis explains a count of nothing before its funnel: it counts the stack sets the answer cannot do without, names the step that kept none (`zero_rows`), and leaves one clause out at a time to find the one that emptied the set (`emptied_by`). The clauses were left out on what remained of the time the counts have, and at the size of a real registry counting the sets takes all of it, so the step came and the clause never did: a question whose items each carried a condition one of them cannot meet was told where it came to nothing and not why. Each clause left out before the funnel now has a short time of its own, three seconds at most and four clauses at most, whatever is left of the counts' time; the counts get their time as if the clauses had not been tried, so a diagnosis or a draft that explains a count of nothing may answer some seconds after the time its door gives the counts. Where the count of a clause runs past its time, whether that clause frees the set is not known, and nothing is warned of for the set rather than one clause named that may not be the only one. Where the counts' time ends while the sets themselves are counted, the sets counted before that are read all the same. A question with rows runs no statement more, and a diagnosis with time for everything answers what it answered.
+
 ## [pack-mri-v1.5.1] - 2026-11-28
 
 The MRI pack 1.5.1: the pack says how each acquisition family is filed and what its values mean, which kinds of scan a question counts unless it says, and which value a brain scan means; and computed images people use are filed as scanner-derived images. It relies on engine 1.0.0-beta.24, which reads the new keys and serves them.
