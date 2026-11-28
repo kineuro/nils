@@ -27,8 +27,8 @@ mod common;
 
 use common::{Lab, quasi, replant};
 use nils_ask::diagnose::{
-    Diagnosis, diagnose, diagnose_beside, diagnose_by_stage, diagnose_within, sets_passed,
-    time_ends_after,
+    Diagnosis, EMPTIED_CLAUSES, diagnose, diagnose_beside, diagnose_by_stage, diagnose_within,
+    emptied_past_cap, sets_passed, time_ends_after,
 };
 use nils_ask::exec::Bounds;
 use nils_ask::parse;
@@ -171,9 +171,13 @@ fn emptied(d: &Diagnosis) -> Vec<(String, String)> {
 const STATEMENTS_WITH_ROWS: u32 = 12;
 const STATEMENTS_EMPTY: u32 = 14;
 
-/// The statements that explain the empty document: the six passes and the
-/// two clauses left out.
-const STATEMENTS_EARLY: u32 = 8;
+/// The statements that count the stack sets of the two documents, before
+/// the funnel: the six passes.
+const STATEMENTS_PASSES: u32 = 6;
+
+/// The clauses left out to find the one that emptied the item: two, each
+/// on a time of its own.
+const STATEMENTS_LEFT_OUT: u32 = 2;
 
 #[test]
 fn a_count_of_nothing_is_explained_inside_a_diagnosis_cut_by_its_time() {
@@ -203,11 +207,12 @@ fn a_count_of_nothing_is_explained_inside_a_diagnosis_cut_by_its_time() {
         assert_eq!(whole.warnings, reference.warnings, "{}", l.name);
         assert_eq!(whole.zero_rows, reference.zero_rows, "{}", l.name);
         assert_eq!(whole.next, reference.next, "{}", l.name);
-        // with the time for the stack sets and the two clauses left out,
-        // and none for the session set: the explanation and the warning
-        // are served, and the funnel is said to be cut
-        let (cut, ran) = within(&mut l, &text, Some(STATEMENTS_EARLY));
-        assert_eq!(ran, STATEMENTS_EARLY, "{}", l.name);
+        // with the time for the stack sets and none after them: the
+        // explanation and the warning are served all the same, since the
+        // clauses are left out on a time of their own, and the funnel is
+        // said to be cut
+        let (cut, ran) = within(&mut l, &text, Some(STATEMENTS_PASSES));
+        assert_eq!(ran, STATEMENTS_PASSES + STATEMENTS_LEFT_OUT, "{}", l.name);
         assert!(cut.valid, "{}", l.name);
         assert_eq!(cut.zero_rows.as_deref(), Some(said), "{}", l.name);
         assert_eq!(emptied(&cut), warned, "{}", l.name);
@@ -235,21 +240,363 @@ fn a_count_of_nothing_is_explained_inside_a_diagnosis_cut_by_its_time() {
             l.name,
             cut.next
         );
-        // with the time for the stack sets alone: the explanation, and no
-        // warning, since its counts are the next statements
-        let (cut, _) = within(&mut l, &text, Some(STATEMENTS_EARLY - 2));
-        assert_eq!(cut.zero_rows.as_deref(), Some(said), "{}", l.name);
-        assert_eq!(emptied(&cut), [], "{}", l.name);
+        // the clauses left out do not take the counts' time: with the time
+        // for two statements more, the session set's first two stages are
+        // counted after them
+        let (more, ran) = within(&mut l, &text, Some(STATEMENTS_PASSES + 2));
+        assert_eq!(
+            ran,
+            STATEMENTS_PASSES + STATEMENTS_LEFT_OUT + 2,
+            "{}",
+            l.name
+        );
+        assert_eq!(emptied(&more), warned, "{}", l.name);
+        assert_eq!(
+            more.funnel.iter().filter(|s| s.set == "visits").count(),
+            2,
+            "{}: {:?}",
+            l.name,
+            more.funnel
+        );
+        // a clause whose count runs past its own cap: whether it frees
+        // the set is not known. Both past it: no statement, no warning, no
+        // error, and the explanation as it was
+        emptied_past_cap(0b11);
+        let (capped, ran) = within(&mut l, &text, Some(STATEMENTS_PASSES));
+        assert_eq!(ran, STATEMENTS_PASSES, "{}", l.name);
+        assert!(capped.valid, "{}", l.name);
+        assert_eq!(capped.zero_rows.as_deref(), Some(said), "{}", l.name);
+        assert_eq!(emptied(&capped), [], "{}", l.name);
+        assert!(capped.unavailable.is_some(), "{}", l.name);
+        // the one that frees the set past it, or the other one past it and
+        // the one that frees the set counted: no warning either, since
+        // the clause not counted could free the set as well
+        for (past, name) in [(0b10, "the second"), (0b01, "the first")] {
+            emptied_past_cap(past);
+            let (capped, ran) = within(&mut l, &text, Some(STATEMENTS_PASSES));
+            assert_eq!(ran, STATEMENTS_PASSES + 1, "{}: {name}", l.name);
+            assert!(capped.valid, "{}: {name}", l.name);
+            assert_eq!(capped.zero_rows.as_deref(), Some(said), "{}", l.name);
+            assert_eq!(emptied(&capped), [], "{}: {name}", l.name);
+            assert!(capped.unavailable.is_some(), "{}: {name}", l.name);
+        }
+        // and with the time for everything, the clause not counted before
+        // the funnel is left out after it, on the counts' time, as clauses
+        // always were: the same warning, and not one statement more
+        emptied_past_cap(0b01);
+        let (late, statements) = within(&mut l, &text, None);
+        assert_eq!(statements, STATEMENTS_EMPTY, "{}", l.name);
+        assert_eq!(emptied(&late), warned, "{}", l.name);
+        assert_eq!(late.funnel, whole.funnel, "{}", l.name);
+        assert!(late.unavailable.is_none(), "{}", l.name);
+        emptied_past_cap(0);
+        // the time may end while the sets are counted. A set counted
+        // before that and found empty is empty whatever the others hold:
+        // with the empty item ahead of an item with rows, and the time
+        // gone in the pass of the second, the first is explained and its
+        // clauses are left out
+        let item = |a: Value, b: Value| json!({"grain": "stack", "from": "base", "where": [a, b]});
+        let ahead = json!({
+            "ast_version": 1,
+            "name": "ahead",
+            "sets": {
+                "base": {"grain": "stack", "where": [
+                    ["in", {}, ["axis", {}, "directory_type"], TYPES]
+                ]},
+                "item_a": item(is("contrast_mix", "PD_T2star"), is("post_contrast", "given")),
+                "item_b": item(is("directory_type", "anat"), is("post_contrast", "not_given")),
+                "visits": {"grain": "session", "has": [
+                    {"set": "item_a", "min": 1},
+                    {"set": "item_b", "min": 1}
+                ]}
+            },
+            "out": {"set": "visits", "level": "count"}
+        })
+        .to_string();
+        let (all, _) = within(&mut l, &ahead, None);
+        let warned_a = emptied(&all);
+        assert_eq!(warned_a.len(), 1, "{}: {:?}", l.name, all.warnings);
+        assert!(all.unavailable.is_none(), "{}", l.name);
+        // the passes of the base and of the first item, and no third
+        let (cut, ran) = within(&mut l, &ahead, Some(2));
+        assert_eq!(ran, 2 + STATEMENTS_LEFT_OUT, "{}", l.name);
+        assert_eq!(cut.zero_rows, all.zero_rows, "{}", l.name);
+        assert!(
+            cut.zero_rows
+                .as_deref()
+                .is_some_and(|z| z.contains("item_a")),
+            "{}: {:?}",
+            l.name,
+            cut.zero_rows
+        );
+        assert_eq!(emptied(&cut), warned_a, "{}", l.name);
         assert!(cut.unavailable.is_some(), "{}", l.name);
-        // with less than that nothing is known, as before
-        let (cut, _) = within(&mut l, &text, Some(STATEMENTS_EARLY - 3));
+        // and with the time gone in the pass of the empty item itself,
+        // nothing is known of it
+        let (cut, ran) = within(&mut l, &ahead, Some(1));
+        assert_eq!(ran, 1, "{}", l.name);
+        assert_eq!(cut.zero_rows, None, "{}", l.name);
+        assert_eq!(emptied(&cut), [], "{}", l.name);
+        // with less than the stack sets nothing is known, as before
+        let (cut, _) = within(&mut l, &text, Some(STATEMENTS_PASSES - 1));
         assert_eq!(cut.zero_rows, None, "{}", l.name);
         assert_eq!(emptied(&cut), [], "{}", l.name);
         assert!(cut.unavailable.is_some(), "{}", l.name);
         // an empty list says the same as a count of nothing
-        let (listed, _) = within(&mut l, &items(true, "record"), Some(STATEMENTS_EARLY));
+        let (listed, _) = within(&mut l, &items(true, "record"), Some(STATEMENTS_PASSES));
         assert_eq!(listed.zero_rows.as_deref(), Some(said), "{}", l.name);
         assert_eq!(emptied(&listed), warned, "{}", l.name);
+    }
+}
+
+/// Five items drawn from one base and the session set that reads them all.
+fn five(items: [Value; 5]) -> String {
+    let [a, b, c, d, e] = items;
+    json!({
+        "ast_version": 1,
+        "name": "five",
+        "sets": {
+            "base": {"grain": "stack", "where": [
+                ["in", {}, ["axis", {}, "directory_type"], TYPES]
+            ]},
+            "item_a": {"grain": "stack", "from": "base", "where": a},
+            "item_b": {"grain": "stack", "from": "base", "where": b},
+            "item_c": {"grain": "stack", "from": "base", "where": c},
+            "item_d": {"grain": "stack", "from": "base", "where": d},
+            "item_e": {"grain": "stack", "from": "base", "where": e},
+            "visits": {"grain": "session", "has": [
+                {"set": "item_a", "min": 1},
+                {"set": "item_b", "min": 1},
+                {"set": "item_c", "min": 1},
+                {"set": "item_d", "min": 1},
+                {"set": "item_e", "min": 1}
+            ]}
+        },
+        "out": {"set": "visits", "level": "count"}
+    })
+    .to_string()
+}
+
+/// A condition the words said of every item is written on each of them.
+/// On one item it holds on no row, and no other clause of that item is
+/// to blame alone: two of them each keep only rows the condition does not
+/// hold on. The diagnosis names the condition at that item, and says the
+/// other items it is written on.
+#[test]
+fn a_condition_written_on_every_item_that_holds_on_none_of_one_is_named() {
+    for mut l in labs() {
+        let given = plant(&mut l);
+        assert!(given >= 2, "{}: {given}", l.name);
+        // a third axis that, as `T2like_T1` does, only the `given` stacks hold
+        replant(&mut l, "base_basis", |i| (i % 20 == 0).then_some("physics"));
+        let general = || is("post_contrast", "not_given");
+        let plain = |t: &str| json!([is("directory_type", t), general()]);
+        let never = || {
+            json!([
+                is("contrast_mix", "T2like_T1"),
+                is("base_basis", "physics"),
+                general()
+            ])
+        };
+        let text = five([
+            plain("anat"),
+            plain("dwi"),
+            plain("func"),
+            plain("perf"),
+            never(),
+        ]);
+        let said = "no stack of item_e survives where post_contrast = not_given; everything \
+                    after it is empty";
+        let warned = vec![(
+            "sets.item_e.where[2]".to_string(),
+            format!(
+                "item_e keeps no stack: post_contrast = not_given, written on item_e as on \
+                 item_a, item_b, item_c and item_d, holds on none of the {given} stacks the \
+                 set's other conditions keep."
+            ),
+        )];
+        // with all the time: the passes, the funnel, the three other
+        // clauses left out (the base's and the item's two) and the
+        // condition itself, which is the bound
+        let (whole, statements) = within(&mut l, &text, None);
+        assert_eq!(
+            statements,
+            STATEMENTS_WITH_ROWS + EMPTIED_CLAUSES as u32,
+            "{}",
+            l.name
+        );
+        assert!(whole.unavailable.is_none(), "{}", l.name);
+        assert_eq!(whole.zero_rows.as_deref(), Some(said), "{}", l.name);
+        assert_eq!(emptied(&whole), warned, "{}", l.name);
+        let next = &whole
+            .warnings
+            .iter()
+            .find(|w| w.code == Code::EmptiedBy)
+            .unwrap()
+            .next;
+        assert!(
+            next.contains("leave sets.item_e.where[2] off item_e and say so in the answer")
+                && next.contains("none is the answer"),
+            "{}: {next}",
+            l.name
+        );
+        // the three ways a diagnosis is counted say the same
+        let reference = by_stage(&mut l, &text);
+        assert_eq!(whole.funnel, reference.funnel, "{}", l.name);
+        assert_eq!(whole.warnings, reference.warnings, "{}", l.name);
+        assert_eq!(whole.zero_rows, reference.zero_rows, "{}", l.name);
+        let mut beside: Vec<Store> = (0..2)
+            .map(|_| l.registry.open_ask_reader(None).unwrap())
+            .collect();
+        let together = diagnose_beside(
+            &mut l.registry,
+            parse(&text).unwrap(),
+            Vec::new(),
+            &l.catalog,
+            &quasi(),
+            &Scheme::default(),
+            bounds(),
+            false,
+            None,
+            None,
+            &mut beside,
+        )
+        .unwrap();
+        assert_eq!(together.warnings, reference.warnings, "{}", l.name);
+        assert_eq!(together.zero_rows, reference.zero_rows, "{}", l.name);
+        // with the time for the stack sets and none after them, the
+        // warning comes all the same, on the clauses' own time
+        let (cut, ran) = within(&mut l, &text, Some(STATEMENTS_PASSES));
+        assert_eq!(
+            ran,
+            STATEMENTS_PASSES + EMPTIED_CLAUSES as u32,
+            "{}",
+            l.name
+        );
+        assert_eq!(cut.zero_rows.as_deref(), Some(said), "{}", l.name);
+        assert_eq!(emptied(&cut), warned, "{}", l.name);
+        assert!(cut.unavailable.is_some(), "{}", l.name);
+        // the count without the condition past its cap: nothing is known,
+        // and nothing is said
+        emptied_past_cap(0b1000);
+        let (capped, _) = within(&mut l, &text, Some(STATEMENTS_PASSES));
+        emptied_past_cap(0);
+        assert_eq!(capped.zero_rows.as_deref(), Some(said), "{}", l.name);
+        assert_eq!(emptied(&capped), [], "{}", l.name);
+
+        // the condition on that one item alone: the words put it there,
+        // and a count of nothing is the answer. The step is named, no
+        // clause is, and the fourth statement is not run
+        let other = |t: &str| json!([is("directory_type", t), is("contrast_mix", "PD_T2star")]);
+        let alone = five([
+            other("anat"),
+            other("dwi"),
+            other("func"),
+            other("perf"),
+            never(),
+        ]);
+        let (d, statements) = within(&mut l, &alone, None);
+        assert_eq!(statements, STATEMENTS_WITH_ROWS + 3, "{}", l.name);
+        assert_eq!(d.zero_rows.as_deref(), Some(said), "{}", l.name);
+        assert_eq!(emptied(&d), [], "{}: {:?}", l.name, d.warnings);
+        assert_eq!(d.warnings, by_stage(&mut l, &alone).warnings, "{}", l.name);
+
+        // its only other copy in a set that came to nothing too: none of
+        // the two is named
+        let both = five([other("anat"), other("dwi"), other("func"), never(), never()]);
+        let (d, _) = within(&mut l, &both, None);
+        assert!(d.zero_rows.is_some(), "{}", l.name);
+        assert_eq!(emptied(&d), [], "{}: {:?}", l.name, d.warnings);
+
+        // one other clause that frees the set alone is the first case, as
+        // it was, also where the condition is written on every item: the
+        // warning is at that clause, in the words it always had, and it
+        // is the only one
+        let two = five([
+            plain("anat"),
+            plain("dwi"),
+            plain("func"),
+            plain("perf"),
+            json!([is("contrast_mix", "T2like_T1"), general()]),
+        ]);
+        let (d, _) = within(&mut l, &two, None);
+        let found = emptied(&d);
+        assert_eq!(found.len(), 1, "{}: {:?}", l.name, d.warnings);
+        assert_eq!(found[0].0, "sets.item_e.where[0]", "{}", l.name);
+        assert!(
+            found[0].1.starts_with(
+                "item_e keeps no stack: with the set's other conditions, contrast_mix = \
+                 T2like_T1 and post_contrast = not_given hold together on no stack. Without \
+                 contrast_mix = T2like_T1, item_e holds "
+            ),
+            "{}: {}",
+            l.name,
+            found[0].1
+        );
+        assert_eq!(d.warnings, by_stage(&mut l, &two).warnings, "{}", l.name);
+
+        // and with rows on every item nothing is said and nothing more
+        // is run
+        let rows = five([
+            plain("anat"),
+            plain("dwi"),
+            plain("func"),
+            plain("perf"),
+            plain("misc"),
+        ]);
+        let (d, statements) = within(&mut l, &rows, None);
+        assert_eq!(statements, STATEMENTS_WITH_ROWS, "{}", l.name);
+        assert_eq!(d.zero_rows, None, "{}", l.name);
+        assert_eq!(emptied(&d), [], "{}", l.name);
+    }
+}
+
+/// The clause a question is read with where it names no kind of scan is
+/// written at each root, and so on each of five items that share none. It
+/// is one reading and not a condition the words said of the items: where
+/// it empties an item, it is not named as one.
+#[test]
+fn the_default_kinds_written_at_every_root_are_not_a_condition_of_every_item() {
+    for mut l in labs() {
+        // every stack seen, then the kinds: a reformat on one in twenty
+        replant(&mut l, "disposition", |_| Some("acquisition"));
+        replant(&mut l, "disposition", |i| {
+            Some(if i % 20 == 0 {
+                "reformat"
+            } else {
+                "acquisition"
+            })
+        });
+        plant(&mut l);
+        replant(&mut l, "base_basis", |i| (i % 20 == 0).then_some("physics"));
+        let kinds = || {
+            json!(["in", {"unset": true}, ["axis", {}, "disposition"],
+                ["acquisition", "scanner_derived"]])
+        };
+        let plain = |t: &str| json!([is("directory_type", t), kinds()]);
+        let text = five([
+            plain("anat"),
+            plain("dwi"),
+            plain("func"),
+            plain("perf"),
+            json!([
+                is("contrast_mix", "T2like_T1"),
+                is("base_basis", "physics"),
+                kinds()
+            ]),
+        ]);
+        let (d, statements) = within(&mut l, &text, None);
+        // the three other clauses are left out, and no fourth statement
+        assert_eq!(statements, STATEMENTS_WITH_ROWS + 3, "{}", l.name);
+        assert!(
+            d.zero_rows
+                .as_deref()
+                .is_some_and(|z| z.starts_with("no stack of item_e survives where disposition")),
+            "{}: {:?}",
+            l.name,
+            d.zero_rows
+        );
+        assert_eq!(emptied(&d), [], "{}: {:?}", l.name, d.warnings);
     }
 }
 
@@ -316,7 +663,7 @@ fn a_least_given_by_a_parameter_and_a_shared_set_that_is_empty_are_explained_too
         .unwrap();
         doc["params"] = json!({"least": {"type": "integer", "value": 1}});
         let text = doc.to_string();
-        let (cut, _) = within(&mut l, &text, Some(STATEMENTS_EARLY));
+        let (cut, _) = within(&mut l, &text, Some(STATEMENTS_PASSES));
         assert_eq!(
             cut.zero_rows.as_deref(),
             Some(
@@ -363,8 +710,8 @@ fn a_least_given_by_a_parameter_and_a_shared_set_that_is_empty_are_explained_too
         let reference = by_stage(&mut l, &text);
         assert_eq!(whole.funnel, reference.funnel, "{}", l.name);
         assert_eq!(whole.warnings, reference.warnings, "{}", l.name);
-        // the two passes and the clause left out are the first three
-        let (cut, ran) = within(&mut l, &text, Some(3));
+        // the two passes, and the clause left out on a time of its own
+        let (cut, ran) = within(&mut l, &text, Some(2));
         assert_eq!(ran, 3, "{}", l.name);
         assert_eq!(cut.zero_rows.as_deref(), Some(said), "{}", l.name);
         assert_eq!(emptied(&cut), warned, "{}", l.name);

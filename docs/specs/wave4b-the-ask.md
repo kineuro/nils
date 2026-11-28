@@ -551,7 +551,8 @@ is a `min` over that event set.
     `federated_scope`, `scheme_mismatch`, `selection_outdated`,
     `binding_dropped`, `missing_order`, `not_releasable`, `truncated`,
     `stale_options`, the warnings `sequence_before_where` and `sequence_inherited` (§5.4), and three
-    warnings only a diagnosis gives, `reversed_dates`, `narrow_value` and `emptied_by` (§10). Repair inserts a missing `{}`, wraps a lone clause and
+    warnings only a diagnosis gives, `reversed_dates`, `narrow_value` and `emptied_by` (§10). Repair inserts a missing `{}`, wraps a lone clause,
+    takes a clause out of a list of its own (1.0.0-beta.25) and
     maps operator and unit aliases; it never rewrites a value and never guesses
     among candidates. After it, where the text was authored, a value is read
     from the pack's vocabulary and the reading said (§4.3, a question
@@ -1090,11 +1091,35 @@ must not guess them (C20, D36):
   Without disposition = acquisition, swi holds 212 stacks." `next` says to
   draft the set on its own without that clause where the question's words
   did not put it on the item, and that the answer stands where they did.
-  Where no clause left out frees the set, or more than one does, nothing
-  is said. It costs one statement a clause left out, four of a document at
-  most, under the same time and the same rule for held counts as
-  `narrow_value` (a count held back is said as rows whose number is held),
-  and is not given where the request asks for keys.
+  Where no clause left out frees the set, or more than one does, this
+  case says nothing. It costs one statement a clause left out, four of a
+  document at most, under the same time and the same rule for held counts
+  as `narrow_value` (a count held back is said as rows whose number is
+  held), and is not given where the request asks for keys.
+  A second case, under the same code (1.0.0-beta.25), is a condition the
+  words said of every item ("original acquisitions only"), which the
+  author wrote on each, and which holds on no stack of one: an item
+  whose other clauses each keep only scanner-derived images comes to
+  nothing at `disposition = acquisition`, and leaving any one of the
+  others out does not free it. Where the first case said nothing of a
+  set, the clause the set came to nothing at keeps values of an axis,
+  the same clause (the same text) is written in at least one other stack
+  set of the document that holds rows after it, and the set holds rows
+  with that clause left out, the clause is warned of at its own path:
+  "swi keeps no stack: disposition = acquisition, written on swi as on
+  flair, phase and t1, holds on none of the 212 stacks the set's other
+  conditions keep." `next` says that a condition the words say of all
+  the items does not hold on this one: leave it off this item and say so
+  in the answer, and where the words put it on this item itself, none is
+  the answer. Its count is one more clause left out within the four of a
+  document, and in such a set the fourth statement is kept for it, so
+  three other clauses are tried there. Not warned of: a clause written
+  in this set alone (the words put it on this item, and a count of
+  nothing stays one, with `zero_rows` only), a clause whose other copies
+  are in sets that came to nothing too, and the clause a question is
+  read with where it names no value of an axis (`ask_default`), which is
+  one reading and not a condition of each item. A set gets one warning
+  at most.
   **A count of nothing is explained first.** The zero row explanation and
   `emptied_by` were worked out last, from a funnel counted whole, and the
   funnel of a session set that reads several stack sets through `has`
@@ -1125,7 +1150,21 @@ must not guess them (C20, D36):
   because the set it is drawn from is, of a set a quasi identifying field
   chose the rows of, and where keys are asked. The funnel goes on as
   before for those. The clauses left out before the funnel count within
-  the four of a document, and are not left out again after it.
+  the four of a document, and are not left out again after it. They are
+  left out on a time of their own (1.0.0-beta.25): counting the sets can
+  take all the time the counts have, and the clauses were then never
+  tried, so the step came without the clause. Each has three seconds at
+  most, whatever is left of the counts' time, and the counts get their
+  time as if the clauses had not been tried: a diagnosis that explains a
+  count of nothing may so answer up to twelve seconds after the time its
+  door gives the counts. Where the count of a clause runs past its three
+  seconds, whether that clause frees the set is not known, and nothing
+  is warned of for the set: the clause that does free it may not be the
+  only one. With time left after the funnel, that clause is tried again
+  there. And where the counts' time ends while the sets themselves are
+  counted, the sets counted before that are read all the same: one of
+  them found empty is explained, since the answer holds nothing whatever
+  the others hold.
 - **preview**: 10 rows or the count, by level.
 - **describe**: one deterministic sentence per set in deal breaker order
   (membership, then counts, then sameness), the conventions block (windows in
@@ -1593,7 +1632,15 @@ gold C fixture itself does). A bare `selection:<name>` is pinned to its
 current version by `pin_selections` before the hash is taken. Repair
 inserts a missing options map, wraps a lone clause or relation in its list,
 gives an order term without a direction `asc`, and maps operator and unit
-aliases; it never touches a value. The generated schema carries a description
+aliases; it never touches a value. Since 1.0.0-beta.25 it also takes a
+clause out of a list of its own: an item of a clause list (`where`,
+`columns`, the `by` of a group or of a relation) that is a list of exactly
+one clause, as YAML's `- [["=", ...]]` writes it, becomes that clause, and
+the repair says "unwrapped a clause written inside a list" at the item's
+path. One level only, and only the one clause: two clauses in one inner
+list are refused as before, and so is the same text at a door that does
+not repair. An argument of a clause is never looked at, so the value list
+of an `in` and the clauses of an `and` or an `or` stay as written. The generated schema carries a description
 on every node; the tightened one closes every struct with
 `additionalProperties: false` and lists the op table on the clause's first
 slot, and its digest is what `capabilities.ask` will carry. The four
