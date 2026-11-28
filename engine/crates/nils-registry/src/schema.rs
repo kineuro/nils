@@ -1211,6 +1211,21 @@ fn build_registry() -> Vec<Table> {
         .keyed_by("stack_id")
         .index(&["series_id"])
         .unique_where("excluded", &["stack_id"], "excluded = 1"),
+        // The acquisition family of each stack that is in one (schema 120):
+        // SyMRI's, an SWI's, a mix sequence's or STAGE's, as the one
+        // reading of it says (`nils_classify::family::acquisition_family`:
+        // the routes' evidence, the decisions in force over it, the
+        // provenance). A stack in no family has no row. The reading itself
+        // fills the table and keeps beside it, in the registry's meta, a
+        // mark of what it was built from; it is made again where the mark
+        // moved, before a question reads it (`nils_classify::family::refresh`).
+        // Nothing else writes it, and nothing here is the place of truth.
+        Table::new(
+            "stack_family",
+            vec![req("stack_id", Type::Int), req("family", Type::Text)],
+        )
+        .keyed_by("stack_id")
+        .index(&["family"]),
         Table::new(
             "classification_evidence",
             vec![
