@@ -1567,11 +1567,12 @@ fn held_to(clause: &serde_json::Value) -> Option<(String, String)> {
     Some((name, value))
 }
 
+/// The names and values some clauses hold a stack to.
+type Held = BTreeSet<(String, String)>;
+
 /// What a product's clauses require of a stack and what they rule out
 /// (`not` over a clause [`held_to`] reads).
-fn required_and_excluded(
-    product: &nils_pack::families::Product,
-) -> (BTreeSet<(String, String)>, BTreeSet<(String, String)>) {
+fn required_and_excluded(product: &nils_pack::families::Product) -> (Held, Held) {
     let mut required = BTreeSet::new();
     let mut excluded = BTreeSet::new();
     for clause in &product.where_ {
