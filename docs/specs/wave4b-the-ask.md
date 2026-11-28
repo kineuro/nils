@@ -1090,11 +1090,35 @@ must not guess them (C20, D36):
   Without disposition = acquisition, swi holds 212 stacks." `next` says to
   draft the set on its own without that clause where the question's words
   did not put it on the item, and that the answer stands where they did.
-  Where no clause left out frees the set, or more than one does, nothing
-  is said. It costs one statement a clause left out, four of a document at
-  most, under the same time and the same rule for held counts as
-  `narrow_value` (a count held back is said as rows whose number is held),
-  and is not given where the request asks for keys.
+  Where no clause left out frees the set, or more than one does, this
+  case says nothing. It costs one statement a clause left out, four of a
+  document at most, under the same time and the same rule for held counts
+  as `narrow_value` (a count held back is said as rows whose number is
+  held), and is not given where the request asks for keys.
+  A second case, under the same code (1.0.0-beta.25), is a condition the
+  words said of every item ("original acquisitions only"), which the
+  author wrote on each, and which holds on no stack of one: an item
+  whose other clauses each keep only scanner-derived images comes to
+  nothing at `disposition = acquisition`, and leaving any one of the
+  others out does not free it. Where the first case said nothing of a
+  set, the clause the set came to nothing at keeps values of an axis,
+  the same clause (the same text) is written in at least one other stack
+  set of the document that holds rows after it, and the set holds rows
+  with that clause left out, the clause is warned of at its own path:
+  "swi keeps no stack: disposition = acquisition, written on swi as on
+  flair, phase and t1, holds on none of the 212 stacks the set's other
+  conditions keep." `next` says that a condition the words say of all
+  the items does not hold on this one: leave it off this item and say so
+  in the answer, and where the words put it on this item itself, none is
+  the answer. Its count is one more clause left out within the four of a
+  document, and in such a set the fourth statement is kept for it, so
+  three other clauses are tried there. Not warned of: a clause written
+  in this set alone (the words put it on this item, and a count of
+  nothing stays one, with `zero_rows` only), a clause whose other copies
+  are in sets that came to nothing too, and the clause a question is
+  read with where it names no value of an axis (`ask_default`), which is
+  one reading and not a condition of each item. A set gets one warning
+  at most.
   **A count of nothing is explained first.** The zero row explanation and
   `emptied_by` were worked out last, from a funnel counted whole, and the
   funnel of a session set that reads several stack sets through `has`
