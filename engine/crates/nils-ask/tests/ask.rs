@@ -607,6 +607,93 @@ out: {set: a, level: count, order: [["field", {}, "code"]]}
     );
 }
 
+/// A clause written inside a list of its own, as YAML's `- [[">=", ...]]`
+/// writes it, is taken out of that list and the repair is said. Only an
+/// item of a clause list that holds exactly one clause is: the value list
+/// of an `in` and the clauses of an `or` are arguments and stay as written,
+/// and two clauses in one inner list are left for the parser to refuse.
+#[test]
+fn repair_unwraps_a_clause_written_inside_a_list_of_its_own_and_no_other_list() {
+    let wrapped = r#"
+ast_version: 1
+sets:
+  a:
+    grain: subject
+    where:
+      - [["=", {}, ["field", {}, "sex"], "F"]]
+      - [["in", ["field", {}, "code"], ["x"]]]
+      - ["or", {}, ["=", {}, ["field", {}, "sex"], "F"], ["in", {}, ["field", {}, "code"], ["y"]]]
+out: {set: a, level: count}
+"#;
+    let clean = r#"
+ast_version: 1
+sets:
+  a:
+    grain: subject
+    where:
+      - ["=", {}, ["field", {}, "sex"], "F"]
+      - ["in", {}, ["field", {}, "code"], ["x"]]
+      - ["or", {}, ["=", {}, ["field", {}, "sex"], "F"], ["in", {}, ["field", {}, "code"], ["y"]]]
+out: {set: a, level: count}
+"#;
+    let (ask, repairs) = parse_repaired(wrapped).unwrap();
+    let unwrapped: Vec<&str> = repairs
+        .iter()
+        .filter(|r| r.what == "unwrapped a clause written inside a list")
+        .map(|r| r.path.as_str())
+        .collect();
+    assert_eq!(
+        unwrapped,
+        ["sets.a.where[0]", "sets.a.where[1]"],
+        "{repairs:?}"
+    );
+    // the clause taken out is repaired as any other: its options map
+    assert!(
+        repairs
+            .iter()
+            .any(|r| r.path == "sets.a.where[1]" && r.what.contains("missing options map of in")),
+        "{repairs:?}"
+    );
+    assert!(
+        !repairs
+            .iter()
+            .any(|r| r.path.starts_with("sets.a.where[2]")),
+        "{repairs:?}"
+    );
+    // it is the clean document, the one value lists still lists
+    let (strict, none) = parse_repaired(clean).unwrap();
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(content_hash(&ask), content_hash(&strict));
+    assert_eq!(content_hash(&ask), content_hash(&parse(clean).unwrap()));
+    let written = serde_json::to_value(&ask).unwrap();
+    assert_eq!(written["sets"]["a"]["where"][1][3], json!(["x"]));
+    assert_eq!(written["sets"]["a"]["where"][2][3][3], json!(["y"]));
+    // a structured document is taken as written
+    assert!(parse(wrapped).is_err());
+    // two clauses in one inner list could be meant either way: not repaired
+    let two = r#"
+ast_version: 1
+sets:
+  a:
+    grain: subject
+    where:
+      - [["=", {}, ["field", {}, "sex"], "F"], ["in", {}, ["field", {}, "code"], ["x"]]]
+out: {set: a, level: count}
+"#;
+    assert!(parse_repaired(two).is_err());
+    // nor a second level
+    let deep = r#"
+ast_version: 1
+sets:
+  a:
+    grain: subject
+    where:
+      - [[["=", {}, ["field", {}, "sex"], "F"]]]
+out: {set: a, level: count}
+"#;
+    assert!(parse_repaired(deep).is_err());
+}
+
 /// A group's `by` is a list of clauses and a pick's `by` a list of order
 /// terms: repair gives the second a direction and leaves the first alone,
 /// so a grouped document a person wrote as the grammar says reaches the

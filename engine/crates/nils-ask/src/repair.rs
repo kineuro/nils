@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Structural repair for authored input (§4.4, rule 14): a missing `{}` in
-//! a clause is inserted, a lone clause where a list belongs is wrapped, and
+//! a clause is inserted, a lone clause where a list belongs is wrapped, a
+//! clause written inside a list of its own is taken out of it, and
 //! operator and unit aliases are mapped. It never rewrites a value and
 //! never guesses among candidates. Every repair is reported with its path.
 //! The values of authored text are read after it, by [`crate::reading`],
@@ -158,6 +159,16 @@ fn repair_slots(m: &mut Map<String, Value>, path: &str, out: &mut Vec<Repair>, b
                         repair_clause(c, &p, out);
                     }
                 } else {
+                    // a clause written inside a list of its own, as YAML's
+                    // `- [[">=", ...]]` writes it
+                    if let Some(inner) = wrapped_clause(item) {
+                        *item = inner;
+                        out.push(Repair {
+                            path: p.clone(),
+                            what: "unwrapped a clause written inside a list".into(),
+                            read: None,
+                        });
+                    }
                     repair_clause(item, &p, out);
                 }
             }
@@ -172,6 +183,23 @@ fn is_clause_shaped(v: &Value) -> bool {
     match v {
         Value::Array(items) => items.first().is_some_and(Value::is_string),
         _ => false,
+    }
+}
+
+/// The clause of an item of a clause list that holds it inside a list of
+/// its own: an array of exactly one element, itself an array whose first
+/// element is a text. One level only. An item of any other shape is left
+/// as it is, for the validator to refuse: two clauses in one inner list
+/// could be meant either way, and repair does not guess. Only the items
+/// of a clause list are looked at, never an argument of a clause: the
+/// value list of an `in` and the clauses of an `and` or an `or` are
+/// arguments, and stay as they are written.
+fn wrapped_clause(item: &mut Value) -> Option<Value> {
+    match item {
+        Value::Array(items) if items.len() == 1 && is_clause_shaped(&items[0]) => {
+            Some(items[0].take())
+        }
+        _ => None,
     }
 }
 

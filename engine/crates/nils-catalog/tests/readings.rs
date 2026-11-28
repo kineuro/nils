@@ -181,6 +181,63 @@ fn defaults(d: &Drafted) -> Vec<Value> {
         .collect()
 }
 
+/// A clause a model wrote inside a list of its own (`- [["=", ...]]`) is
+/// taken out of it at the doors that repair, and said: the draft
+/// validates, is the document the clean text gives, and counts the same.
+/// A strict parse refuses it, and the one value list of an `in` stays a
+/// list.
+#[test]
+fn a_clause_written_inside_a_list_of_its_own_is_unwrapped_at_the_draft_door() {
+    for mut l in labs() {
+        plant(&mut l);
+        let one = || json!(["in", {}, ["axis", {}, "body_region"], ["head"]]);
+        let clean = scans(json!([is("technique", "MPRAGE"), one()]));
+        let wrapped = scans(json!([[is("technique", "MPRAGE")], [one()]]));
+        let c = draft(&mut l, &clean);
+        let w = draft(&mut l, &wrapped);
+        assert!(c.diagnosis.valid, "{}: {:?}", l.name, c.diagnosis.issues);
+        assert!(w.diagnosis.valid, "{}: {:?}", l.name, w.diagnosis.issues);
+        // the repair is listed, at each item, before the readings
+        let unwrapped: Vec<&str> = w
+            .repairs
+            .iter()
+            .filter(|r| r.what == "unwrapped a clause written inside a list")
+            .map(|r| r.path.as_str())
+            .collect();
+        assert_eq!(
+            unwrapped,
+            ["sets.scans.where[0]", "sets.scans.where[1]"],
+            "{}: {:?}",
+            l.name,
+            w.repairs
+        );
+        let rest: Vec<_> = w
+            .repairs
+            .iter()
+            .filter(|r| r.what != "unwrapped a clause written inside a list")
+            .cloned()
+            .collect();
+        assert_eq!(rest, c.repairs, "{}", l.name);
+        // one document, one hash, one count
+        let (cd, wd) = (stored_whole(&mut l, &c), stored_whole(&mut l, &w));
+        assert_eq!(wd, cd, "{}", l.name);
+        assert_eq!(w.hash, c.hash, "{}", l.name);
+        assert_eq!(
+            wd["sets"]["scans"]["where"][1][3],
+            json!(["head"]),
+            "{}",
+            l.name
+        );
+        let rows = count(&mut l, &cd.to_string());
+        assert!(rows > 0, "{}", l.name);
+        assert_eq!(count(&mut l, &wd.to_string()), rows, "{}", l.name);
+        assert_eq!(w.diagnosis.funnel, c.diagnosis.funnel, "{}", l.name);
+        // a structured document is taken as written
+        assert!(parse(&wrapped).is_err(), "{}", l.name);
+        assert!(parse(&clean).is_ok(), "{}", l.name);
+    }
+}
+
 #[test]
 fn another_name_of_a_value_is_read_as_the_stored_word_and_said() {
     for mut l in labs() {
