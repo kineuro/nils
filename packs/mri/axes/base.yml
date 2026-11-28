@@ -31,12 +31,12 @@ values:
   'ASL':
     terms: ['arterial spin labelling label', 'arterial spin labelling control', 'ASL label', 'ASL control', 'label and control']
     description: 'an arterial spin labelling label or control image as acquired; the difference of the two is PWI, the M0 scan PDw'
-  'SWI': {terms: ['susceptibility weighted', 'SWI', 'SWAN'], description: 'The weighting of the processed SWI image and of its projections and reformats (minIP, MIP, MPR). The magnitude of the same acquisition is T2*w and its phase has no base, so base SWI alone never finds them.'}
+  'SWI': {terms: ['susceptibility weighted', 'SWI', 'SWAN'], description: 'The weighting of the processed SWI image and of its projections and reformats (minIP, MIP, MPR). The magnitude of the same acquisition is T2*w and its phase has no base, so base SWI alone never finds them: every image of the acquisition is asked by the stack field acquisition_family (swi).'}
   'T1rho': {terms: ['T1 rho', 'spin lock']}
   'T2rho': {terms: ['T2 rho']}
   'T2starw':
     terms: ['T2*', 'T2 star', 'T2star weighted', 'GRE T2*']
-    description: 'T2*-weighted: a gradient echo at a long echo time. Holds the magnitude of an SWI acquisition, multi-echo and combined echo gradient echoes (MEDIC), single-echo T2* scans and BOLD runs; nothing on this axis says which.'
+    description: 'T2*-weighted: a gradient echo at a long echo time. Holds the magnitude of an SWI acquisition, multi-echo and combined echo gradient echoes (MEDIC), single-echo T2* scans and BOLD runs; nothing on this axis says which. The magnitude of an SWI acquisition is asked by the stack field acquisition_family (swi) with this base, never by the base alone.'
     label: 'T2*w'
     stored: T2starw
   'T2w': {terms: ['T2', 'T2 weighted']}

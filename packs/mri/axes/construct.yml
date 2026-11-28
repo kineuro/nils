@@ -606,7 +606,7 @@ values:
       exclusive: pc_speed_image
   Magnitude:
     terms: ['magnitude', 'magnitude image']
-    description: 'The magnitude component, written where the header or a route names it: Siemens SWI, gradient-echo, MEDIC and ASL images, synthetic MRI raw images, Philips echo-combined GRE and phase contrast. Most makers write no component on a plain magnitude, so never require Magnitude to find a magnitude image.'
+    description: 'The magnitude component, written where the header or a route names it: Siemens SWI, gradient-echo, MEDIC and ASL images, synthetic MRI raw images, Philips echo-combined GRE and phase contrast. Most makers write no component on a plain magnitude, so never require Magnitude to find a magnitude image. The magnitude of an SWI acquisition is asked by the stack field acquisition_family (swi), with base T2starw, not by this construct.'
     keywords:
       - magnitude image
       - magnitude only
@@ -721,7 +721,7 @@ values:
   # were Phase by the word).
   Phase:
     terms: ['phase', 'phase image']
-    description: 'A phase image of a gradient echo: the raw phase of an SWI or multi-echo acquisition, a GE SWI filtered phase, and the phase of a synthetic MRI acquisition (most of them, filed working_scan). The axes do not tell a filtered phase from a raw one. A phase-contrast velocity image is Velocity, not Phase.'
+    description: 'A phase image of a gradient echo: the raw phase of an SWI or multi-echo acquisition, a GE SWI filtered phase, and the phase of a synthetic MRI acquisition (most of them, filed working_scan). The axes do not tell a filtered phase from a raw one. Which acquisition a phase is of is asked by the stack field acquisition_family: swi for the phase of an SWI, symri for a synthetic MRI acquisition''s, stage for a STAGE''s. A phase-contrast velocity image is Velocity, not Phase.'
     # MRI pack 0.18.0: nor a phase contrast's velocity image (above).
     requires: {all: [{not: phase_not_an_image}, {not: velocity_image}]}
     keywords:
