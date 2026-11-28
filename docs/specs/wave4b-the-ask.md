@@ -938,6 +938,41 @@ digest and anchor kind; roles and pick models as library sets; comparability
 levels; derived fields with parameter schemas and defaults; window presets;
 the function table; the caps; the epoch; and the ask-schema digest.
 
+**The acquisition a stack is an image of** (1.0.0-beta.26). One acquisition
+leaves several stacks that look alike to the axes of others: the magnitude
+of an SWI is a T2*-weighted original like the magnitude of any gradient
+echo, and its phase is a phase like that of a synthetic MRI acquisition. The
+engine has long grouped them by one reading, which the scans doors, a
+release's names and the viewer share (`acquisition_family` in
+`nils-classify`): the family of the route whose rules recognised the
+acquisition and decided an axis of the stack, unless a decision in force
+contradicts that route on an axis it decided, and else the family the
+provenance enters, the decision in force on the provenance over the rules'.
+The stack field `acquisition_family` is that reading, stack for stack: `swi`,
+`symri`, `mix` or `stage`, and no value for a stack of no family, so
+`["=", {}, ["field", {}, "acquisition_family"], "swi"]` keeps the images of
+SWI acquisitions and `is_null` the stacks of none. The catalog lists the
+field with its `values`, the one field that has a fixed few, and a
+description that says why a question needs it.
+
+The reading is the classifier's and reads the decisions in force (five
+scopes, ranked) and the pack's value names, which a statement cannot do. So
+it is kept: a table of one row a stack that has a family (`stack_family`,
+schema 120), filled by the reading itself, with a mark of what it was built
+from kept beside it in the registry's meta: the pack, the epoch (which every
+act that changes a judgement advances), the decisions (how many, the newest,
+how many withdrawn, staged and committed), the review groups' members, the
+newest evidence row and the newest job. Before the first statement of a
+question that reads the field, on the registry's own connection, the mark is
+taken again and compared; where it moved, every stack's family is read again
+and the table written in one transaction, as the session cache is brought up
+to date. A question asked after a decision or a sort therefore reads what the
+scans doors say at that moment, and a question that does not read the field
+pays nothing. The language does not know the classifier: whoever serves its
+names does the refresh (`Names::freshen_families`, which the catalog answers
+with the pack it was built from). The migration adds the table empty; the
+ask doors fill it at the first request they serve.
+
 One invariant the compiler enforces: no field that feeds the pack's search
 text, a parser predicate or a derived field may carry a non-reproducible mark,
 because a column flag cannot make a derivation reproducible when the field is
