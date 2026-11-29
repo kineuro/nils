@@ -393,6 +393,11 @@
 # `acquisition_family`, which a question may now name; and `values` on a
 # field of the catalog whose values are a fixed few, which is this field
 # alone. Told at the catalog's level door below.
+# Amended in place on 2026-11-29 (1.0.0-beta.27): a question reads the
+# field as `none` for a stack of no family, the last of its `values`, so
+# `<> swi` keeps such a stack; `is_null` and `not_null` on it ask for
+# `none`, and the doors that repair read them so (a reading of kind
+# `absent`). The scans doors still give no value for such a scan.
 # The scan's `bids` spells the family only where the served pack's BIDS
 # mapping has a token for it (an `acq` group `from: acquisition_family`).
 # Amended in place on 2026-10-15: the acquisition family is one reading
@@ -1596,7 +1601,7 @@ paths:
         - {name: level, in: path, required: true, schema: {type: string}}
         - {name: after, in: query, schema: {type: string}, description: The path the previous page ended on}
       responses:
-        "200": {description: "{level, fields, next, total}. Added in place, additively, on 2026-11-28 (1.0.0-beta.26): a field whose values are a fixed few the engine itself gives lists them in `values`; today that is the stack field `acquisition_family` alone (`symri`, `swi`, `mix`, `stage`), the acquisition a stack is an image of as the scans doors say it (`acquisition_family` on a scan), with no value for a stack of no family. A question names it as any field (`[=, {}, [field, {}, acquisition_family], swi]`, `is_null` for the stacks of none), and what it reads is brought up to date before the question's first statement that reads it, so it is what the scans doors say at that moment, the decisions in force included"}
+        "200": {description: "{level, fields, next, total}. Added in place, additively, on 2026-11-28 (1.0.0-beta.26): a field whose values are a fixed few the engine itself gives lists them in `values`; today that is the stack field `acquisition_family` alone (`symri`, `swi`, `mix`, `stage`, and since 1.0.0-beta.27 `none`), the acquisition a stack is an image of as the scans doors say it (`acquisition_family` on a scan, no value for a scan of no family), which a question reads as `none` for a stack of no family. A question names it as any field (`[=, {}, [field, {}, acquisition_family], swi]`, `none` for the stacks of none, and `<> swi` keeps them), and what it reads is brought up to date before the question's first statement that reads it, so it is what the scans doors say at that moment, the decisions in force included"}
   /api/ask/validate:
     post:
       summary: Strict validation, or repair then validation under mode repair (Wave 4b section 4.4 rule 14)

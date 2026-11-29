@@ -949,11 +949,20 @@ acquisition and decided an axis of the stack, unless a decision in force
 contradicts that route on an axis it decided, and else the family the
 provenance enters, the decision in force on the provenance over the rules'.
 The stack field `acquisition_family` is that reading, stack for stack: `swi`,
-`symri`, `mix` or `stage`, and no value for a stack of no family, so
+`symri`, `mix` or `stage`, and `none` for a stack of no family (since
+1.0.0-beta.27; it read no value before), so
 `["=", {}, ["field", {}, "acquisition_family"], "swi"]` keeps the images of
-SWI acquisitions and `is_null` the stacks of none. The catalog lists the
-field with its `values`, the one field that has a fixed few, and a
-description that says why a question needs it.
+SWI acquisitions, `= none` the stacks of none, and `<> swi` every stack that
+is not an SWI's, those of no family included. `none` is a value and not a
+value nobody knows, since the reading is made for every stack: with no value
+for it, `<> swi` had left out every stack of no family, and a model read the
+missing value as "not known". `is_null` and `not_null` on the field ask for
+`none` and its opposite, and a document read as text has them rewritten so
+(a reading of kind `absent`). The catalog lists the field with its `values`,
+the one field that has a fixed few, `none` last, and a description that says
+why a question needs it and how the family differs from the provenance axis:
+the family is which acquisition an image belongs to, the provenance what
+made the image.
 
 The reading is the classifier's and reads the decisions in force (five
 scopes, ranked) and the pack's value names, which a statement cannot do. So

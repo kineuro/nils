@@ -277,6 +277,38 @@ fn a_question_reads_the_family_the_scans_doors_give_for_every_stack() {
             json!([["is_null", {}, ["field", {}, "acquisition_family"]]]),
         );
         assert_eq!(none, (stacks.len() - theirs.len()) as i64, "{}", l.name);
+        // a stack of no family reads `none`, a value like the others: the
+        // same stacks as no value, and a clause that leaves a family out
+        // keeps them (2026-11-29: `not an SWI's image` had dropped every
+        // stack of no family)
+        assert_eq!(counted(&mut l, family_is("none")), none, "{}", l.name);
+        let swi = theirs.values().filter(|v| *v == "swi").count() as i64;
+        let all = stacks.len() as i64;
+        for not_swi in [
+            json!([["<>", {}, ["field", {}, "acquisition_family"], "swi"]]),
+            json!([["not_in", {}, ["field", {}, "acquisition_family"], ["swi"]]]),
+            json!([[
+                "not",
+                {},
+                ["=", {}, ["field", {}, "acquisition_family"], "swi"]
+            ]]),
+        ] {
+            assert_eq!(
+                counted(&mut l, not_swi.clone()),
+                all - swi,
+                "{}: {not_swi}",
+                l.name
+            );
+        }
+        assert_eq!(
+            counted(
+                &mut l,
+                json!([["not_null", {}, ["field", {}, "acquisition_family"]]])
+            ),
+            theirs.len() as i64,
+            "{}",
+            l.name
+        );
 
         // asked again with nothing moved, the table is read as it is
         let mark = nils_registry::home::get_meta(l.registry.store(), MARK_KEY).unwrap();
@@ -372,15 +404,28 @@ fn the_catalog_lists_the_family_field_with_its_values() {
             .fields
             .get(&("stack".to_string(), "acquisition_family".to_string()))
             .unwrap_or_else(|| panic!("{}: no such field", l.name));
-        assert_eq!(f.values, ["symri", "swi", "mix", "stage"], "{}", l.name);
+        assert_eq!(
+            f.values,
+            ["symri", "swi", "mix", "stage", "none"],
+            "{}",
+            l.name
+        );
         assert_eq!(f.type_, "text", "{}", l.name);
-        for word in ["swi", "symri", "mix", "stage", "no value"] {
+        for word in [
+            "swi",
+            "symri",
+            "mix",
+            "stage",
+            "none",
+            "provenance",
+            "RawRecon",
+        ] {
             assert!(f.description.contains(word), "{}: {word}", l.name);
         }
         let served = serde_json::to_value(f).unwrap();
         assert_eq!(
             served["values"],
-            json!(["symri", "swi", "mix", "stage"]),
+            json!(["symri", "swi", "mix", "stage", "none"]),
             "{}",
             l.name
         );
@@ -392,5 +437,130 @@ fn the_catalog_lists_the_family_field_with_its_values() {
             .filter(|f| !f.values.is_empty())
             .count();
         assert_eq!(others, 1, "{}", l.name);
+    }
+}
+
+/// 2026-11-29: a question that asked for the stacks of no family with
+/// `is_null` read it as "not known" and said so. Read as text, `is_null`
+/// on the field is `= none` and `not_null` is `<> none`, said as readings,
+/// also inside an `or`; the stored clauses count what the written ones did.
+#[test]
+fn no_value_of_the_family_is_read_as_none() {
+    for mut l in labs() {
+        plant(&mut l);
+        let field = || json!(["field", {}, "acquisition_family"]);
+        let text = stacks_where(
+            json!([
+                [
+                    "or",
+                    {},
+                    ["is_null", {}, field()],
+                    ["=", {}, field(), "mix"]
+                ],
+                ["not_null", {}, ["field", {}, "id"]]
+            ]),
+            "count",
+            json!([]),
+        );
+        let (read, repairs) = nils_ask::parse_read(&text, &l.catalog).unwrap();
+        let absent: Vec<_> = repairs
+            .iter()
+            .filter_map(|r| r.read.as_ref().map(|x| (r, x)))
+            .filter(|(_, x)| x.kind == "absent")
+            .collect();
+        assert_eq!(absent.len(), 1, "{}: {repairs:?}", l.name);
+        let (r, x) = absent[0];
+        assert_eq!(r.path, "sets.scans.where[0][2]", "{}", l.name);
+        assert_eq!(
+            (x.axis.as_str(), x.wrote.as_str(), x.as_value.as_str()),
+            ("acquisition_family", "is_null", "none"),
+            "{}",
+            l.name
+        );
+        let stored = serde_json::to_value(&read).unwrap();
+        assert_eq!(
+            stored["sets"]["scans"]["where"][0][2],
+            json!(["=", {}, field(), "none"]),
+            "{}",
+            l.name
+        );
+        // a field of no such value is left as written
+        assert_eq!(
+            stored["sets"]["scans"]["where"][1],
+            json!(["not_null", {}, ["field", {}, "id"]]),
+            "{}",
+            l.name
+        );
+        let written = counted(
+            &mut l,
+            json!([[
+                "or",
+                {},
+                ["is_null", {}, field()],
+                ["=", {}, field(), "mix"]
+            ]]),
+        );
+        let as_read = counted(
+            &mut l,
+            json!([[
+                "or",
+                {},
+                ["=", {}, field(), "none"],
+                ["=", {}, field(), "mix"]
+            ]]),
+        );
+        assert_eq!(written, as_read, "{}", l.name);
+        // not_null is `<> none`, and reading what was read reads nothing
+        let text = stacks_where(json!([["not_null", {}, field()]]), "count", json!([]));
+        let (read, repairs) = nils_ask::parse_read(&text, &l.catalog).unwrap();
+        let stored = serde_json::to_value(&read).unwrap();
+        assert_eq!(
+            stored["sets"]["scans"]["where"][0],
+            json!(["<>", {}, field(), "none"]),
+            "{}: {repairs:?}",
+            l.name
+        );
+        let again = serde_json::to_string(&read).unwrap();
+        let (_, repairs) = nils_ask::parse_read(&again, &l.catalog).unwrap();
+        assert!(
+            repairs
+                .iter()
+                .all(|r| r.read.as_ref().is_none_or(|x| x.kind != "absent")),
+            "{}: {repairs:?}",
+            l.name
+        );
+    }
+}
+
+/// The values a question samples of the field list the stacks of no family
+/// as `none`, beside the families.
+#[test]
+fn the_values_of_the_family_list_none() {
+    for mut l in labs() {
+        plant(&mut l);
+        let scope = quasi();
+        let scheme = Scheme::default();
+        let s = Setting {
+            names: &l.catalog,
+            scope: &scope,
+            scheme: &scheme,
+            principal: "author",
+            bounds: bounds(),
+            values_cap: 50,
+        };
+        let sample =
+            affordance::values(&mut l.registry, "stack", "acquisition_family", &s, 50, None)
+                .unwrap_or_else(|e| panic!("{}: {e:?}", l.name));
+        let v = serde_json::to_value(&sample).unwrap();
+        let text = v.to_string();
+        for f in ["swi", "symri", "mix", "stage", "none"] {
+            assert!(
+                text.contains(&format!("\"{f}\"")),
+                "{}: {f} in {text}",
+                l.name
+            );
+        }
+        // and no value is missing: the stacks of no family are `none`
+        assert!(!text.contains("[null"), "{}: {text}", l.name);
     }
 }

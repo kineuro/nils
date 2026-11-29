@@ -61,6 +61,11 @@ pub struct ColumnRef {
     pub table: String,
     pub column: String,
     pub ci: Option<String>,
+    /// The value the field reads as where its row holds none, when the
+    /// catalog gives one: a stack of no acquisition family has no row of
+    /// `stack_family`, and reads `none`, which is a value like the others
+    /// (`<> swi` keeps it), not a value nobody knows.
+    pub absent: Option<String>,
 }
 
 /// A dataset a stack can be in (Wave 7a): its name, and the `source` rows
