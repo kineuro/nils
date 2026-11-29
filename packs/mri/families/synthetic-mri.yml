@@ -2,10 +2,10 @@
 family: synthetic-mri
 label: 'Synthetic MRI (SyMRI, MAGiC, SyntAc) from a multi-dynamic multi-echo or QALAS acquisition'
 terms: ['SyMRI', 'MAGiC', 'SyntAc', 'synthetic MRI', 'MDME', 'QRAPMASTER', 'QALAS', '3D-QALAS', 'multi-dynamic multi-echo', 'quantitative MRI', 'relaxometry', 'qMaps', 'synthetic T1', 'synthetic T2', 'synthetic FLAIR', 'synthetic PD', 'synthetic STIR', 'synthetic DIR', 'synthetic PSIR', 'myelin map', 'SyMRI phase', 'SyMRI magnitude']
-summary: 'One quantitative acquisition (a multi-dynamic multi-echo spin echo, or a 3D QALAS) from which software fits T1, T2 and proton density maps and synthesises any weighting from them. One acquisition leaves the raw images of the fit (magnitude and phase at each delay and echo), the maps, the synthetic contrasts, and often colour pictures and screenshots of the viewer. Every image of it has the acquisition family symri, the raw images included, and each is told from its siblings by its construct.'
+summary: 'One quantitative acquisition (a multi-dynamic multi-echo spin echo, or a 3D QALAS) from which software fits T1, T2 and proton density maps and synthesises any weighting from them. One acquisition leaves the raw images of the fit (magnitude and phase at each delay and echo), the maps, the synthetic contrasts, and often colour pictures and screenshots of the viewer. Every image of it has the acquisition family symri, the raw images included, and each is told from its siblings by its construct. The acquired images are provenance RawRecon; the maps and synthetic contrasts are provenance SyMRI.'
 products:
   - id: acquired-magnitude
-    what: 'The magnitude images of the multi-dynamic multi-echo or QALAS acquisition, at each saturation delay and echo: the raw input the maps are fitted from, not an image to read.'
+    what: 'The magnitude images of the multi-dynamic multi-echo or QALAS acquisition, at each saturation delay and echo: the raw input the maps are fitted from, not an image to read. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -13,7 +13,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'working_scan']
     note: 'A working scan: the kinds a question counts by default leave it out, and it is not converted. No base contrast. GE writes its proton-density pass with no component token; it is filed Magnitude too. Told from the phase and the real part by its construct.'
   - id: acquired-phase
-    what: 'The phase images of the multi-dynamic multi-echo acquisition (Siemens and Philips; GE stores the real part instead). Raw input of the fit.'
+    what: 'The phase images of the multi-dynamic multi-echo acquisition (Siemens and Philips; GE stores the real part instead). Raw input of the fit. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -21,14 +21,14 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'working_scan']
     note: 'These are most of the Phase stacks of a registry. The family tells them from the phase of an SWI, and so does their disposition.'
   - id: acquired-real
-    what: 'The real part of a GE MAGiC acquisition as acquired, the component GE stores in place of the phase.'
+    what: 'The real part of a GE MAGiC acquisition as acquired, the component GE stores in place of the phase. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'Real']
       - ['=', {}, ['axis', {}, 'disposition'], 'working_scan']
   - id: synthetic-t1w
-    what: 'A T1-weighted image synthesised from the maps. Base T1w.'
+    what: 'A T1-weighted image synthesised from the maps. Base T1w. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -36,21 +36,21 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'Philips also writes copies marked secondary, which are filed reformat and which the disposition keeps out.'
   - id: synthetic-t2w
-    what: 'A T2-weighted image synthesised from the maps. Base T2w.'
+    what: 'A T2-weighted image synthesised from the maps. Base T2w. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'SyntheticT2w']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: synthetic-pdw
-    what: 'A proton-density-weighted image synthesised from the maps. Base PDw.'
+    what: 'A proton-density-weighted image synthesised from the maps. Base PDw. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'SyntheticPDw']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: synthetic-t2-flair
-    what: 'A T2-weighted FLAIR synthesised from the maps: base T2w, modifier FLAIR.'
+    what: 'A T2-weighted FLAIR synthesised from the maps: base T2w, modifier FLAIR. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -59,7 +59,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'The construct is the same as the synthetic T1 FLAIR''s; the base tells the two apart.'
   - id: synthetic-t1-flair
-    what: 'A T1-weighted FLAIR synthesised from the maps: base T1w, modifier FLAIR.'
+    what: 'A T1-weighted FLAIR synthesised from the maps: base T1w, modifier FLAIR. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -67,28 +67,28 @@ products:
       - ['=', {}, ['axis', {}, 'base'], 'T1w']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: synthetic-dir
-    what: 'A double inversion recovery image synthesised from the maps, which nulls two tissues at once. Base T2w, modifier DIR.'
+    what: 'A double inversion recovery image synthesised from the maps, which nulls two tissues at once. Base T2w, modifier DIR. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'SyntheticDIR']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: synthetic-psir
-    what: 'A phase-sensitive inversion recovery image synthesised from the maps. Base T1w, modifier PSIR.'
+    what: 'A phase-sensitive inversion recovery image synthesised from the maps. Base T1w, modifier PSIR. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'SyntheticPSIR']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: synthetic-stir
-    what: 'A short inversion time (fat-nulled) inversion recovery image synthesised from the maps. Base T2w, modifier STIR.'
+    what: 'A short inversion time (fat-nulled) inversion recovery image synthesised from the maps. Base T2w, modifier STIR. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'SyntheticSTIR']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: t1-map
-    what: 'The fitted map of the longitudinal relaxation time T1. No base contrast.'
+    what: 'The fitted map of the longitudinal relaxation time T1. No base contrast. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -96,35 +96,35 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'A T1 map from an MP2RAGE or a mapping sequence of its own is no SyMRI map: the family keeps it out.'
   - id: t2-map
-    what: 'The fitted map of the transverse relaxation time T2. No base contrast.'
+    what: 'The fitted map of the transverse relaxation time T2. No base contrast. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'T2map']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: pd-map
-    what: 'The fitted map of the proton density. No base contrast.'
+    what: 'The fitted map of the proton density. No base contrast. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'PDmap']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: r1-map
-    what: 'The map of the relaxation rate R1, the reciprocal of T1.'
+    what: 'The map of the relaxation rate R1, the reciprocal of T1. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'R1map']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: r2-map
-    what: 'The map of the relaxation rate R2, the reciprocal of T2.'
+    what: 'The map of the relaxation rate R2, the reciprocal of T2. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'R2map']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: multi-q-map
-    what: 'The T1, T2 and proton density maps in one series, as GE MAGiC writes them.'
+    what: 'The T1, T2 and proton density maps in one series, as GE MAGiC writes them. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
@@ -132,28 +132,28 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'Stored encrypted where the maker does so: scanner derived all the same, and not converted.'
   - id: b1-map
-    what: 'The map of the transmit field B1 the fit estimates beside the relaxation maps. Filed under fmap.'
+    what: 'The map of the transmit field B1 the fit estimates beside the relaxation maps. Filed under fmap. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'B1map']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: myelin-map
-    what: 'The map of the myelin fraction the software estimates from the relaxation maps.'
+    what: 'The map of the myelin fraction the software estimates from the relaxation maps. Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'MyelinMap']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: tissue-map
-    what: 'A map of a tissue fraction or a segmentation the software writes that is none of the named maps (cerebrospinal fluid, white matter, grey matter).'
+    what: 'A map of a tissue fraction or a segmentation the software writes that is none of the named maps (cerebrospinal fluid, white matter, grey matter). Provenance SyMRI.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'symri']
       - ['has', {}, ['axis', {}, 'construct'], 'Qmap']
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
   - id: display-composite
-    what: 'A picture saved from the viewer in colour: a map or a segmentation drawn over a synthetic image. An image of a person, made for looking at, not for measuring.'
+    what: 'A picture saved from the viewer in colour: a map or a segmentation drawn over a synthetic image. An image of a person, made for looking at, not for measuring. Provenance SyMRI.'
     acquired: false
     where:
       - ['has', {}, ['axis', {}, 'construct'], 'DisplayComposite']

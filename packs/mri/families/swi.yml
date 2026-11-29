@@ -2,10 +2,10 @@
 family: swi
 label: 'Susceptibility-weighted imaging (SWI, SWAN)'
 terms: ['SWI', 'SWAN', 'SWIp', 'VenoBOLD', 'FSBB', 'BSI', 'susceptibility weighted', 'susceptibility-weighted imaging', 'filtered phase', 'SWI phase', 'SWI magnitude', 'venogram', 'minIP', 'QSM', 'R2* map']
-summary: 'A 3D gradient echo with a long echo time, often several echoes, whose magnitude and phase the scanner combines into the SWI image. One acquisition leaves the magnitude, the phase, the processed SWI image and its minimum intensity projection (the venogram); some leave a QSM or R2* map. Every image of the acquisition has the acquisition family swi, whatever its own base, construct and provenance say, and that is how a question names one of them.'
+summary: 'A 3D gradient echo with a long echo time, often several echoes, whose magnitude and phase the scanner combines into the SWI image. One acquisition leaves the magnitude, the phase, the processed SWI image and its minimum intensity projection (the venogram); some leave a QSM or R2* map. Every image of the acquisition has the acquisition family swi, whatever its own base, construct and provenance say, and that is how a question names one of them. Its magnitude, phase, real and imaginary parts are provenance RawRecon, the processed SWI image and any QSM or R2* map SWIRecon, and its minIP, MIP and reformats ProjectionDerived, which are filed as reformats and counted only where reformats are asked.'
 products:
   - id: magnitude
-    what: 'The magnitude of the SWI''s gradient echo as acquired, one stack per echo or one combined over the echoes: a T2*-weighted image.'
+    what: 'The magnitude of the SWI''s gradient echo as acquired, one stack per echo or one combined over the echoes: a T2*-weighted image. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
@@ -14,7 +14,7 @@ products:
       - ['not', {}, ['has', {}, ['axis', {}, 'construct'], 'Real']]
     note: 'A T2*-weighted magnitude may be a MEDIC, a BOLD run or a plain gradient echo as well: nothing on its own axes says it is an SWI''s. The acquisition family is what ties it to the SWI, so ask for the magnitude by the family and never by base T2starw alone. Only Siemens writes the construct Magnitude here; GE and Philips magnitudes carry no component, so never require Magnitude. It differs from its siblings by its base: the phase has none, and the processed image is base SWI.'
   - id: phase
-    what: 'The phase of the SWI''s gradient echo: on Siemens the raw, wrapped phase; on GE the phase after the scanner''s high-pass filter (SWI phase, SWAN filtered phase); on Philips the phase written with the SWIp. No base contrast.'
+    what: 'The phase of the SWI''s gradient echo: on Siemens the raw, wrapped phase; on GE the phase after the scanner''s high-pass filter (SWI phase, SWAN filtered phase); on Philips the phase written with the SWIp. No base contrast. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
@@ -22,20 +22,20 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
     note: 'The axes do not tell a filtered phase from a raw one: both are construct Phase. The construct Filtered is an image-filter copy, never this phase. A phase of the family is an SWI''s phase; a phase of a synthetic MRI acquisition or of another gradient echo is of another family or of none. A phase whose protocol is named for QSM may carry QSM beside Phase: it is still the phase.'
   - id: real
-    what: 'The real part of the SWI''s complex signal, where the scanner stores the components instead of, or beside, the magnitude and phase.'
+    what: 'The real part of the SWI''s complex signal, where the scanner stores the components instead of, or beside, the magnitude and phase. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
       - ['has', {}, ['axis', {}, 'construct'], 'Real']
     note: 'Told from the magnitude and the phase by its construct alone.'
   - id: imaginary
-    what: 'The imaginary part of the SWI''s complex signal, the sibling of the real part.'
+    what: 'The imaginary part of the SWI''s complex signal, the sibling of the real part. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
       - ['has', {}, ['axis', {}, 'construct'], 'Imaginary']
   - id: swi-image
-    what: 'The processed SWI image: the magnitude multiplied by a mask made from the filtered phase, the image a reader looks at. Base SWI, construct SWI.'
+    what: 'The processed SWI image: the magnitude multiplied by a mask made from the filtered phase, the image a reader looks at. Base SWI, construct SWI. Provenance SWIRecon.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
@@ -44,7 +44,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'A multi-echo Siemens SWI writes one SWI image per echo and one combined over the echoes (construct EchoCombined), so a count of SWI images counts echoes: count visits for acquisitions. Copies written without distortion correction carry ND, and a GE original beside a filtered copy carries ORIG. A view of a Philips SWIp made on the console carries SWI beside MPR and is a reformat: the disposition keeps it out. The SWI block of a NeuroMix exam is an image of the mix family, not of this one.'
   - id: minip
-    what: 'The minimum intensity projection of the SWI image over thick slabs: the venogram.'
+    what: 'The minimum intensity projection of the SWI image over thick slabs: the venogram. Provenance ProjectionDerived.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
@@ -52,21 +52,21 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'reformat']
     note: 'A projection is a reformat whether the scanner or a workstation made it, so the kinds a question counts by default leave it out: a question that wants it names the disposition reformat.'
   - id: mip
-    what: 'A maximum intensity projection of an SWI series.'
+    what: 'A maximum intensity projection of an SWI series. Provenance ProjectionDerived.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
       - ['has', {}, ['axis', {}, 'construct'], 'MIP']
       - ['=', {}, ['axis', {}, 'disposition'], 'reformat']
   - id: reformat
-    what: 'A plane resliced from the SWI series on the console or a workstation, or a view of the SWIp made on the console.'
+    what: 'A plane resliced from the SWI series on the console or a workstation, or a view of the SWIp made on the console. Provenance ProjectionDerived.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
       - ['has', {}, ['axis', {}, 'construct'], 'MPR']
       - ['=', {}, ['axis', {}, 'disposition'], 'reformat']
   - id: qsm
-    what: 'A quantitative susceptibility map computed from the phase of the same acquisition.'
+    what: 'A quantitative susceptibility map computed from the phase of the same acquisition. Provenance SWIRecon.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
@@ -76,7 +76,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'A phase named for QSM carries QSM beside Phase and is the source phase, and an R2* map named for QSM carries QSM beside R2starmap: the two clauses leave both out.'
   - id: r2star-map
-    what: 'An R2* map (the relaxation rate R2*, the reciprocal of T2*) fitted over the echoes of a multi-echo acquisition. No base contrast.'
+    what: 'An R2* map (the relaxation rate R2*, the reciprocal of T2*) fitted over the echoes of a multi-echo acquisition. No base contrast. Provenance SWIRecon.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'swi']
