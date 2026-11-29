@@ -426,7 +426,8 @@ fn type_name(t: Type) -> &'static str {
 }
 
 /// The values of the stack field `acquisition_family`: the families the
-/// classifier's one reading gives, each once, in the order of its routes.
+/// classifier's one reading gives, each once, in the order of its routes,
+/// and last the value a stack of none reads (`none`).
 fn family_values() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, family) in nils_classify::family::ROUTE_FAMILIES {
@@ -434,6 +435,7 @@ fn family_values() -> Vec<String> {
             out.push(family.to_string());
         }
     }
+    out.push(nils_classify::family::NO_FAMILY.to_string());
     out
 }
 
@@ -813,15 +815,21 @@ fn fixed_fields() -> Vec<Field> {
             false,
             true,
             "registry",
-            "the acquisition family the stack is an image of, as the scans doors and the viewer \
-             group it: swi (every image of an SWI acquisition: its magnitude, phase, processed \
-             image, projections and reformats), symri (a SyMRI acquisition and what it computes), \
-             mix (an EPIMix or NeuroMix acquisition and its contrasts), stage (a STAGE acquisition \
-             and its maps); no value where the stack is of none. Read from the rules that \
-             recognised the acquisition, the decisions in force over them and the provenance, so \
-             it holds also where the image's own base, construct or provenance do not say it: \
-             the magnitude of an SWI is a T2*-weighted image like those of other gradient echoes, \
-             and this field is what tells it is the SWI's",
+            "the acquisition the stack is an image of, as the scans doors and the viewer group \
+             it: swi (every image of an SWI acquisition: its magnitude, phase, processed image, \
+             projections and reformats), symri (a SyMRI acquisition and what it computes), mix \
+             (an EPIMix or NeuroMix acquisition and its contrasts), stage (a STAGE acquisition \
+             and its maps), and none where the stack is an image of none of these. none is \
+             known, not missing: it is read for every stack, so an image that is not part of an \
+             SWI acquisition is acquisition_family <> swi, which keeps none. The family says \
+             which acquisition an image belongs to; the provenance axis says what made the \
+             image: an SWI's magnitude and phase are provenance RawRecon and family swi, its \
+             processed image SWIRecon, its minimum intensity projection ProjectionDerived, all \
+             family swi. Read from the rules that recognised the acquisition, the decisions in \
+             force over them and the provenance, so it holds also where the image's own base, \
+             construct or provenance do not say it: the magnitude of an SWI is a T2*-weighted \
+             image like those of other gradient echoes, and this field is what tells it is the \
+             SWI's",
         ),
         f(
             "stack",
@@ -2520,10 +2528,15 @@ impl Names for Catalog {
         }
         let ci = (f.table == "stack_fingerprint" && f.column.starts_with("text_"))
             .then(|| format!("{}_ci", f.column));
+        // a stack of no family has no row of the kept families, and
+        // reads `none`
+        let absent =
+            (f.table == "stack_family").then(|| nils_classify::family::NO_FAMILY.to_string());
         Some(ColumnRef {
             table: f.table.clone(),
             column: f.column.clone(),
             ci,
+            absent,
         })
     }
 }

@@ -2,6 +2,24 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [pack-mri-v1.5.3] - 2026-11-29
+
+The MRI pack 1.5.3: the provenance axis says, value by value, what made an image and what it is not, and the family files name each image's provenance, so a question tells what made an image from which acquisition it is part of. No rule changes: no stack is sorted differently.
+
+### Changed
+
+- Every value of the provenance axis has a description that says what made the image, with examples, the disposition the rules give it, and what it is not: `SWIRecon` is the processed SWI image and its maps only, never the SWI's magnitude and phase (`RawRecon`) or its minIP (`ProjectionDerived`); `SyMRI` is only what the software computed, never the acquired MDME or QALAS images; `ProjectionDerived` is filed as a reformat and so is left out of a count unless reformats are asked, the minIP of an SWI and the MIP of an MRA included. `RawRecon` and `ProjectionDerived` say that the acquisition an image belongs to is the stack field `acquisition_family`, not the provenance.
+- In `families/swi.yml`, `families/synthetic-mri.yml`, `families/epi-multicontrast.yml` and `families/stage.yml` each image names its provenance, and each family's summary says which of its images are which.
+
+## [1.0.0-beta.27] - 2026-11-29
+
+The twenty-seventh engine beta: a stack of no acquisition family reads `none`, a value like the others. It ships the MRI pack 1.5.3.
+
+### Changed
+
+- The stack field `acquisition_family` reads `none` for a stack that is an image of no SWI, SyMRI, EPIMix or NeuroMix, or STAGE acquisition, where it read no value. No value read as "not known": a question for the T2*-weighted images that are not part of an SWI acquisition was written `acquisition_family <> swi`, which kept no stack of no family, so it counted the SWI's own magnitudes and left out every other gradient echo. `none` is known, since the family is read for every stack: `<> swi`, `not_in` and `not` now keep those stacks. The catalog lists `none` last among the field's values, and the field's description says what `none` means and how the family differs from the provenance axis (the family says which acquisition an image belongs to, the provenance what made it).
+- A question read as text (a draft, a repair) that asks the field for no value is read as asking for `none`: `is_null` is read as `= none` and `not_null` as `<> none`, each said as a reading of kind `absent` in the repairs. A stored question that holds `is_null` or `not_null` on the field counts as it did.
+
 ## [pack-mri-v1.5.2] - 2026-11-28
 
 The MRI pack 1.5.2: the family files name each image of an acquisition by the acquisition it belongs to, so a question can ask for the magnitude of an SWI, the T1 map of a SyMRI or the phase of a STAGE and get that image and no look-alike. It relies on engine 1.0.0-beta.26, which reads the stack field `acquisition_family` (`engine: ">=1.0.0-beta.26, <2.0.0"`). No rule changes: no stack is sorted differently.

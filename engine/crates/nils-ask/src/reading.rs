@@ -74,6 +74,9 @@ pub struct Read {
     /// `wider`: a fine value written alone, read as the value that covers it.
     /// `default`: no value of the axis was written, and the values a
     /// question counts unless it says were added.
+    /// `absent`: a field asked for no value (`is_null`, `not_null`) that
+    /// reads a value of its own where its row holds none, read as that
+    /// value; `axis` is then the field.
     pub kind: String,
     pub axis: String,
     pub wrote: String,
@@ -150,6 +153,7 @@ pub fn read(ask: &mut Ask, names: &dyn Names) -> Vec<Repair> {
             };
             wider(c, &path, &within, &BTreeSet::new(), &mut out);
             words(c, &path, names, &mut out);
+            absents(c, &path, names, &mut out);
         }
     }
     defaults(&mut view, &written, names, &mut out);
@@ -751,6 +755,56 @@ fn words(c: &mut Clause, path: &str, names: &dyn Names, out: &mut Vec<Repair>) {
     for (i, a) in c.args.iter_mut().enumerate() {
         if let Arg::Clause(x) = a {
             words(x, &format!("{path}[{}]", i + 2), names, out);
+        }
+    }
+}
+
+/// The absent reading: `is_null` on a stack field that reads a value of
+/// its own where its row holds none (the catalog's
+/// [`ColumnRef::absent`](crate::validate::ColumnRef), a stack of no
+/// acquisition family reading `none`) is `=` that value, and `not_null`
+/// is `<>` it. The clause selects the same rows before and after; written
+/// as the value, it says what it asks, and a model that took no value for
+/// "not known" reads that it is a value of its own.
+fn absents(c: &mut Clause, path: &str, names: &dyn Names, out: &mut Vec<Repair>) {
+    let field = match (c.op.as_str(), c.args.as_slice()) {
+        ("is_null" | "not_null", [Arg::Clause(l)]) if l.op == "field" => {
+            l.ref_name().map(str::to_string)
+        }
+        _ => None,
+    };
+    if let Some(field) = field
+        && let Some(absent) = names.column("stack", &field).and_then(|r| r.absent)
+    {
+        let (op, says) = if c.op == "is_null" {
+            ("=", "holds no value")
+        } else {
+            ("<>", "holds a value")
+        };
+        out.push(Repair {
+            path: path.to_string(),
+            what: format!(
+                "{field} reads {absent} where a stack has none, a value like the others \
+                 and not one nobody knows: {} ({field} {says}) was read as {field} {op} {absent}.",
+                c.op
+            ),
+            read: Some(Read {
+                kind: "absent".to_string(),
+                axis: field.clone(),
+                wrote: c.op.clone(),
+                as_axis: field.clone(),
+                as_value: absent.clone(),
+                exact: None,
+                as_values: None,
+            }),
+        });
+        c.op = op.to_string();
+        c.args.push(Arg::Text(absent));
+        return;
+    }
+    for (i, a) in c.args.iter_mut().enumerate() {
+        if let Arg::Clause(x) = a {
+            absents(x, &format!("{path}[{}]", i + 2), names, out);
         }
     }
 }

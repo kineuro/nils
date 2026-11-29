@@ -2,24 +2,24 @@
 family: epi-multicontrast
 label: 'Rapid multicontrast EPI exams (EPIMix, NeuroMix)'
 terms: ['EPIMix', 'NeuroMix', 'ksepimix', 'ksneuromix', 'rapid brain exam', 'one-minute brain', 'multicontrast EPI', 'fast brain']
-summary: 'One GE sequence that acquires a whole brain exam in one or two minutes: EPIMix in echo-planar blocks, NeuroMix in echo-planar and single-shot fast spin echo blocks. One acquisition leaves a T1-FLAIR, a T2-FLAIR, a T2w, a T2*w, diffusion with its trace and ADC, and in NeuroMix a T1w and an SWI, each as its own stack. Every block has the acquisition family mix and is told from its siblings by its base, its FLAIR modifier and, where two exams read the same contrast out differently, its technique.'
+summary: 'One GE sequence that acquires a whole brain exam in one or two minutes: EPIMix in echo-planar blocks, NeuroMix in echo-planar and single-shot fast spin echo blocks. One acquisition leaves a T1-FLAIR, a T2-FLAIR, a T2w, a T2*w, diffusion with its trace and ADC, and in NeuroMix a T1w and an SWI, each as its own stack. Every block has the acquisition family mix and is told from its siblings by its base, its FLAIR modifier and, where two exams read the same contrast out differently, its technique. Every block has provenance EPIMix or NeuroMix, after the exam.'
 products:
   - id: t1-flair
-    what: 'The T1-weighted FLAIR block, an inversion recovery echo-planar readout with a short inversion time. Base T1w, modifier FLAIR, technique EPI.'
+    what: 'The T1-weighted FLAIR block, an inversion recovery echo-planar readout with a short inversion time. Base T1w, modifier FLAIR, technique EPI. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
       - ['=', {}, ['axis', {}, 'base'], 'T1w']
       - ['has', {}, ['axis', {}, 'modifier'], 'FLAIR']
   - id: t1w
-    what: 'The T1-weighted block of a NeuroMix exam, a 3D echo-planar readout. Base T1w, no FLAIR.'
+    what: 'The T1-weighted block of a NeuroMix exam, a 3D echo-planar readout. Base T1w, no FLAIR. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
       - ['=', {}, ['axis', {}, 'base'], 'T1w']
       - ['not', {}, ['has', {}, ['axis', {}, 'modifier'], 'FLAIR']]
   - id: t2-flair-ssfse
-    what: 'The T2-weighted FLAIR block read out by a single-shot fast spin echo, as NeuroMix acquires it. Base T2w, modifier FLAIR.'
+    what: 'The T2-weighted FLAIR block read out by a single-shot fast spin echo, as NeuroMix acquires it. Base T2w, modifier FLAIR. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
@@ -28,7 +28,7 @@ products:
       - ['=', {}, ['axis', {}, 'technique'], 'SS-TSE']
     note: 'The technique tells it from the echo-planar T2 FLAIR of an EPIMix.'
   - id: t2-flair-epi
-    what: 'The T2-weighted FLAIR block read out by a spin-echo EPI with a long inversion time, as EPIMix acquires it. Base T2w, modifier FLAIR.'
+    what: 'The T2-weighted FLAIR block read out by a spin-echo EPI with a long inversion time, as EPIMix acquires it. Base T2w, modifier FLAIR. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
@@ -36,7 +36,7 @@ products:
       - ['has', {}, ['axis', {}, 'modifier'], 'FLAIR']
       - ['=', {}, ['axis', {}, 'technique'], 'SE-EPI']
   - id: t2w-ssfse
-    what: 'The T2-weighted block read out by a single-shot fast spin echo. Base T2w, no FLAIR.'
+    what: 'The T2-weighted block read out by a single-shot fast spin echo. Base T2w, no FLAIR. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
@@ -44,7 +44,7 @@ products:
       - ['not', {}, ['has', {}, ['axis', {}, 'modifier'], 'FLAIR']]
       - ['=', {}, ['axis', {}, 'technique'], 'SS-TSE']
   - id: t2w-fse
-    what: 'The T2-weighted block read out by a fast spin echo. Base T2w, no FLAIR.'
+    what: 'The T2-weighted block read out by a fast spin echo. Base T2w, no FLAIR. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
@@ -52,7 +52,7 @@ products:
       - ['not', {}, ['has', {}, ['axis', {}, 'modifier'], 'FLAIR']]
       - ['=', {}, ['axis', {}, 'technique'], 'TSE']
   - id: t2w-epi
-    what: 'The T2-weighted block read out by a spin-echo EPI, as EPIMix acquires it. Base T2w, no FLAIR.'
+    what: 'The T2-weighted block read out by a spin-echo EPI, as EPIMix acquires it. Base T2w, no FLAIR. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
@@ -60,27 +60,27 @@ products:
       - ['not', {}, ['has', {}, ['axis', {}, 'modifier'], 'FLAIR']]
       - ['=', {}, ['axis', {}, 'technique'], 'SE-EPI']
   - id: t2star
-    what: 'The T2*-weighted gradient-echo EPI block, the short echo of the gradient-echo readout.'
+    what: 'The T2*-weighted gradient-echo EPI block, the short echo of the gradient-echo readout. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
       - ['=', {}, ['axis', {}, 'base'], 'T2starw']
   - id: dwi-trace
-    what: 'The isotropic diffusion-weighted image (the trace over the diffusion directions) the scanner computes from the diffusion block. Base DWI, construct Trace.'
+    what: 'The isotropic diffusion-weighted image (the trace over the diffusion directions) the scanner computes from the diffusion block. Base DWI, construct Trace. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
       - ['=', {}, ['axis', {}, 'base'], 'DWI']
       - ['has', {}, ['axis', {}, 'construct'], 'Trace']
   - id: adc
-    what: 'The apparent diffusion coefficient map the scanner computes from the diffusion block. Base DWI, construct ADC.'
+    what: 'The apparent diffusion coefficient map the scanner computes from the diffusion block. Base DWI, construct ADC. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']
       - ['=', {}, ['axis', {}, 'base'], 'DWI']
       - ['has', {}, ['axis', {}, 'construct'], 'ADC']
   - id: swi
-    what: 'The SWI block of a NeuroMix exam, a 3D echo-planar readout. Base SWI, construct SWI.'
+    what: 'The SWI block of a NeuroMix exam, a 3D echo-planar readout. Base SWI, construct SWI. Provenance EPIMix or NeuroMix, after the exam.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'mix']

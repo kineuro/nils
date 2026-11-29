@@ -9242,7 +9242,12 @@ fn families_said(doc: &serde_json::Value) -> std::collections::BTreeMap<i64, ser
         .map(|s| {
             (
                 s["stack"].as_i64().unwrap(),
-                s["acquisition_family"].clone(),
+                // the doors give no value for a scan of no family, which a
+                // question reads as `none` (engine 1.0.0-beta.27)
+                match &s["acquisition_family"] {
+                    serde_json::Value::Null => serde_json::Value::String("none".into()),
+                    v => v.clone(),
+                },
             )
         })
         .collect()
@@ -9590,7 +9595,11 @@ fn families_sweep(dsn: Option<&str>) {
     let asked = families_asked(&server, reviewer);
     server.finish();
     assert_eq!(asked, families_said(&dataset), "{dataset}");
-    assert_eq!(asked[&phase], serde_json::Value::Null, "{asked:?}");
+    assert_eq!(
+        asked[&phase],
+        serde_json::Value::String("none".into()),
+        "{asked:?}"
+    );
     let kinds: std::collections::BTreeMap<String, i64> = visits["visits"][0]["kinds"]
         .as_array()
         .unwrap()

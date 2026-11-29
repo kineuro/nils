@@ -2,10 +2,10 @@
 family: stage
 label: 'STAGE (strategically acquired gradient echo)'
 terms: ['STAGE', 'strategically acquired gradient echo']
-summary: 'A multi-echo gradient echo acquired twice, at a low and a high flip angle, from which the scanner computes further images. One acquisition leaves the echoes as acquired (a proton-density-weighted and a T1-weighted magnitude, and their phase) and what STAGE computed from them, which the pack files as magnitude or phase. Every image of it has the acquisition family stage. The echoes as acquired are original acquisitions; what STAGE computed is scanner derived.'
+summary: 'A multi-echo gradient echo acquired twice, at a low and a high flip angle, from which the scanner computes further images. One acquisition leaves the echoes as acquired (a proton-density-weighted and a T1-weighted magnitude, and their phase) and what STAGE computed from them, which the pack files as magnitude or phase. Every image of it has the acquisition family stage. The echoes as acquired are original acquisitions; what STAGE computed is scanner derived. The echoes as acquired are provenance RawRecon; what STAGE computed is provenance STAGE.'
 products:
   - id: pd-echo
-    what: 'The magnitude of an echo STAGE acquired at its low flip angle, the proton-density-weighted one of its two gradient echoes. Base PDw.'
+    what: 'The magnitude of an echo STAGE acquired at its low flip angle, the proton-density-weighted one of its two gradient echoes. Base PDw. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
@@ -14,7 +14,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
     note: 'STAGE acquires two dual-echo gradient echoes at two flip angles and names each for its weighting; the name, not the echo train, gives an acquired echo its base. The base tells it from the T1-weighted echo, and the disposition from what STAGE computed.'
   - id: t1-echo
-    what: 'The magnitude of an echo STAGE acquired at its high flip angle, the T1-weighted one of its two gradient echoes. Base T1w.'
+    what: 'The magnitude of an echo STAGE acquired at its high flip angle, the T1-weighted one of its two gradient echoes. Base T1w. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
@@ -22,7 +22,7 @@ products:
       - ['not', {}, ['has', {}, ['axis', {}, 'construct'], 'Phase']]
       - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
   - id: acquired-phase
-    what: 'The phase of an echo STAGE acquired. No base contrast.'
+    what: 'The phase of an echo STAGE acquired. No base contrast. Provenance RawRecon.'
     acquired: true
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
@@ -30,7 +30,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'acquisition']
     note: 'The family tells it from the phase of an SWI acquisition and of a synthetic MRI acquisition.'
   - id: computed-image
-    what: 'An image STAGE computed from its echoes that is not a phase. The route files every such output with the construct Magnitude and does not tell one of STAGE''s maps or enhanced images from another.'
+    what: 'An image STAGE computed from its echoes that is not a phase. The route files every such output with the construct Magnitude and does not tell one of STAGE''s maps or enhanced images from another. Provenance STAGE.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']
@@ -38,7 +38,7 @@ products:
       - ['=', {}, ['axis', {}, 'disposition'], 'scanner_derived']
     note: 'Which output a computed image is (a map, a weighted image) is not on the axes: read the series description where a question needs one of them, and say that it was read from the name.'
   - id: computed-phase
-    what: 'A phase image STAGE computed from its echoes.'
+    what: 'A phase image STAGE computed from its echoes. Provenance STAGE.'
     acquired: false
     where:
       - ['=', {}, ['field', {}, 'acquisition_family'], 'stage']

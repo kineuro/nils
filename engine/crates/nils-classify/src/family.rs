@@ -25,6 +25,12 @@ pub const ROUTE_FAMILIES: [(&str, &str); 4] = [
     ("stage", "stage"),
 ];
 
+/// The value a question reads for a stack of no family (2026-11-29): an
+/// image of no SWI, SyMRI, mix or STAGE acquisition. It is a value like the
+/// others, so `<> swi` keeps such a stack, and never "not known": the
+/// reading above is made for every stack.
+pub const NO_FAMILY: &str = "none";
+
 /// The provenance each route enters on, which its products keep and which
 /// a name spells as `rec-`.
 pub const ENTERED_ON: [(&str, &str); 5] = [

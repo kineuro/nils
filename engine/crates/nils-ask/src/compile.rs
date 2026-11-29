@@ -518,6 +518,10 @@ struct Term {
     /// The value is a date, a day or an instant (2026-10-12), so a text it
     /// meets is read as a date: Postgres compares no date with text.
     dated: Option<Dated>,
+    /// The value the field reads as where its row holds none
+    /// ([`ColumnRef::absent`]: a stack of no acquisition family reads
+    /// `none`), so `is_null` and `not_null` on it ask for that value.
+    absent: Option<String>,
 }
 
 /// Whose datasets a list of names is: the row's stack's, or those of the
@@ -546,6 +550,7 @@ impl Term {
             members: false,
             holder: None,
             dated: None,
+            absent: None,
         }
     }
 
@@ -1436,6 +1441,18 @@ impl<'a> Builder<'a> {
         let alias = alias_of(&c.table)?;
         let prec = (c.table == "event" && c.column == "event_date")
             .then(|| "COALESCE(e.event_date_precision, 'day')".to_string());
+        // a field whose row of no value reads as a value of its own: the
+        // value is the field's, so `<>` and `not_in` keep those rows
+        if let Some(absent) = &c.absent {
+            return Some(Term {
+                absent: Some(absent.clone()),
+                ..Term::plain(format!(
+                    "COALESCE({alias}.{}, {})",
+                    c.column,
+                    sql_text(absent)
+                ))
+            });
+        }
         Some(Term {
             sql: format!("{alias}.{}", c.column),
             prec,
@@ -1444,6 +1461,7 @@ impl<'a> Builder<'a> {
             members: false,
             holder: None,
             dated: dated_column(&c.table, &c.column),
+            absent: None,
         })
     }
 
@@ -2592,6 +2610,7 @@ impl<'a> Builder<'a> {
                             members: t.members,
                             holder: None,
                             dated: t.dated,
+                            absent: t.absent.clone(),
                         },
                     ));
                 }
@@ -2683,6 +2702,7 @@ impl<'a> Builder<'a> {
                 layered.members = t.members;
                 layered.holder = t.holder;
                 layered.dated = t.dated;
+                layered.absent = t.absent.clone();
                 if let Some(holder) = t.holder {
                     lists.push((p.clone(), holder, col));
                     terms.push((p.clone(), layered));
@@ -2714,6 +2734,7 @@ impl<'a> Builder<'a> {
                     members: false,
                     holder: None,
                     dated: Some(Dated::Day),
+                    absent: None,
                 },
             ));
         }
@@ -2965,6 +2986,7 @@ impl<'a> Builder<'a> {
                         members: expr.members,
                         holder: None,
                         dated: expr.dated,
+                        absent: expr.absent.clone(),
                     },
                 ));
             }
@@ -3070,6 +3092,7 @@ impl<'a> Builder<'a> {
                     members: expr.members,
                     holder: None,
                     dated: expr.dated,
+                    absent: expr.absent.clone(),
                 },
             ));
         }
@@ -3122,6 +3145,7 @@ impl<'a> Builder<'a> {
                     members: t.members,
                     holder: None,
                     dated: t.dated,
+                    absent: t.absent.clone(),
                 },
             ));
         }
@@ -3141,6 +3165,7 @@ impl<'a> Builder<'a> {
                     members: false,
                     holder: None,
                     dated: (n == "date").then_some(Dated::Day),
+                    absent: None,
                 },
             ));
         }
@@ -3239,6 +3264,7 @@ impl<'a> Builder<'a> {
                                 members: t.members,
                                 holder: None,
                                 dated: t.dated,
+                                absent: t.absent.clone(),
                             },
                         )
                     })
@@ -3254,6 +3280,7 @@ impl<'a> Builder<'a> {
                             members: t.members,
                             holder: None,
                             dated: t.dated,
+                            absent: t.absent.clone(),
                         },
                     ));
                 }
@@ -3492,6 +3519,7 @@ impl<'a> Builder<'a> {
             members: false,
             holder: None,
             dated: Some(Dated::Day),
+            absent: None,
         };
         terms.push((
             binding.to_string(),
@@ -4095,6 +4123,7 @@ impl<'a> Builder<'a> {
             // the spine the holder is read by is this alias's
             holder: t.holder.filter(|_| !alias.is_empty()),
             dated: t.dated,
+            absent: t.absent.clone(),
         })
     }
 
@@ -4163,6 +4192,7 @@ impl<'a> Builder<'a> {
             members: false,
             holder: None,
             dated: (ty == Type::Date).then_some(Dated::Day),
+            absent: None,
         })
     }
 
@@ -4217,6 +4247,7 @@ impl<'a> Builder<'a> {
             members: false,
             holder: None,
             dated: Some(dated),
+            absent: None,
         })
     }
 
@@ -4232,6 +4263,7 @@ impl<'a> Builder<'a> {
                 members: false,
                 holder: None,
                 dated: Some(Dated::Day),
+                absent: None,
             },
             _ => t,
         }
@@ -4601,6 +4633,7 @@ impl<'a> Builder<'a> {
                     members: false,
                     holder: None,
                     dated: Some(Dated::Day),
+                    absent: None,
                 })
             }
             "voxel" | "voxel_max" => {
@@ -5310,6 +5343,16 @@ impl<'a> Builder<'a> {
                     alias,
                     at,
                 )?;
+                // a field that reads a value where its row holds none
+                // (ColumnRef::absent) holds no value where it holds that one
+                if let Some(absent) = &a.absent {
+                    return plain(format!(
+                        "({} {} {})",
+                        a.sql,
+                        if op == "not_null" { "<>" } else { "=" },
+                        sql_text(absent)
+                    ));
+                }
                 plain(format!(
                     "({} IS {}NULL)",
                     a.sql,
@@ -5641,6 +5684,7 @@ impl<'a> Builder<'a> {
                     members: false,
                     holder: None,
                     dated: a.dated,
+                    absent: None,
                 })
             }
             "share" => {
