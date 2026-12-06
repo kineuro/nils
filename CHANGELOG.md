@@ -2,21 +2,6 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
-## [Unreleased]
-
-People are counted as people: a subject is one person, with IDs of several types, memberships of several cohorts and files in several datasets, and a question, a grouped answer and the catalog count each person once.
-
-After the update, the registry is brought to schema 121, which adds a table of the ID types each subject holds an ID of; the engine fills it from the linkage store at the first open of the registry, and keeps it wherever identities are filed, moved or removed.
-
-### Added
-
-- The subject field `data_tier`: what the registry holds of a person, one of `ids_only` (the subject and its IDs, nothing else), `other_data` (no usable image, but a stack of another kind, such as a reformat or a scout, or a clinical record) and `usable_images` (a stack a question counts by default). The tier `usable_images` is the default clause a question is read with, compiled as a stack set's `where` compiles it, so the tier and a question's default are one rule.
-- The subject field `id_types`: the ID types a subject holds an ID of, by name and never a value, only the types an answer may name. It reads as the subject's `dataset` does: `=`, `in` and `has` ask whether one is among them, and a group by it counts a subject under each of its types. The types are kept beside the subjects in the registry (`subject_id_type`), since the linkage store lives apart and a question cannot join it.
-- The membership fields `joined_through` and `joined_reason`, on a subject set drawn of a cohort set: the dataset whose bring-in made the membership, by the source its batch read, or `by_hand`; and the reason a membership made by hand gives.
-- `subjects` {distinct, in_groups, overlap} on a grouped answer whose groups hold subjects, at the run, the preview, a page of a handle, the handle and a queued job's result: the people under all the groups, each once, beside each group's people summed, so a person under two datasets, two ID types or two cohorts is seen to be.
-- The diagnosis warning `people_dropped_by_default`: a group or a count that reaches its people through a stack set whose default clause left out people whose stacks are all of other kinds (reformats, scouts), with how many (`dropped`) and what to write instead. A whole site whose members hold only reformats showed no row, and nothing said why.
-- The catalog's cohorts carry `joined` (how the current members joined, by dataset or by hand, with the reasons), `tiers` and `shared` (the members each other cohort shares); the catalog carries the registry's people once each by tier (`subjects`), each dataset's people (`dataset_subjects`) and the ID types an answer may name (`id_types`). Each is one grouped question over the fields above. The cohorts door lays `joined`, `tiers` and `shared` over its list where the engine serves the ask doors.
-
 ## [pack-mri-v1.6.0] - 2026-12-06
 
 The MRI pack 1.6.0: an original image that an export wrote again as `ORIGINAL\SECONDARY` is counted as the acquisition or scanner-derived image it is, and marked so that a question can find it or leave it out; where its session also holds the image the scanner wrote PRIMARY, it is a copy and is not counted twice. It works with the engines 1.5.3 did (`engine: ">=1.0.0-beta.26, <2.0.0"`).
@@ -32,6 +17,23 @@ After the update, a sort writes the new marks and dispositions; until it runs, a
 
 - A stack tagged `SECONDARY` and never `PRIMARY` is a reformat unless it is a re-saved original (`secondary_reformat`). A re-saved original is decided as the same stack written `PRIMARY` would be: `scanner_derived` where its tokens name a map the scanner computed (an ADC, an exponential ADC, a trace, an FA, and the other maps the pack reads from the image type), whatever value 1 says, and `acquisition` otherwise. Partner sites' exports had written whole acquisitions this way, and a question that counted acquisitions and scanner-derived images left those sites out.
 - A re-saved copy beside its twin (`Duplicate`) is a reformat (`resaved_duplicate`), so the image is counted once, through the stack the scanner wrote. The descriptions of the dispositions `acquisition` and `reformat` say so.
+
+## [1.0.0-beta.28] - 2026-12-06
+
+The twenty-eighth engine beta: people are counted as people. It ships the MRI pack 1.6.0.
+
+People are counted as people: a subject is one person, with IDs of several types, memberships of several cohorts and files in several datasets, and a question, a grouped answer and the catalog count each person once.
+
+After the update, the registry is brought to schema 121, which adds a table of the ID types each subject holds an ID of; the engine fills it from the linkage store at the first open of the registry, and keeps it wherever identities are filed, moved or removed.
+
+### Added
+
+- The subject field `data_tier`: what the registry holds of a person, one of `ids_only` (the subject and its IDs, nothing else), `other_data` (no usable image, but a stack of another kind, such as a reformat or a scout, or a clinical record) and `usable_images` (a stack a question counts by default). The tier `usable_images` is the default clause a question is read with, compiled as a stack set's `where` compiles it, so the tier and a question's default are one rule.
+- The subject field `id_types`: the ID types a subject holds an ID of, by name and never a value, only the types an answer may name. It reads as the subject's `dataset` does: `=`, `in` and `has` ask whether one is among them, and a group by it counts a subject under each of its types. The types are kept beside the subjects in the registry (`subject_id_type`), since the linkage store lives apart and a question cannot join it.
+- The membership fields `joined_through` and `joined_reason`, on a subject set drawn of a cohort set: the dataset whose bring-in made the membership, by the source its batch read, or `by_hand`; and the reason a membership made by hand gives.
+- `subjects` {distinct, in_groups, overlap} on a grouped answer whose groups hold subjects, at the run, the preview, a page of a handle, the handle and a queued job's result: the people under all the groups, each once, beside each group's people summed, so a person under two datasets, two ID types or two cohorts is seen to be.
+- The diagnosis warning `people_dropped_by_default`: a group or a count that reaches its people through a stack set whose default clause left out people whose stacks are all of other kinds (reformats, scouts), with how many (`dropped`) and what to write instead. A whole site whose members hold only reformats showed no row, and nothing said why.
+- The catalog's cohorts carry `joined` (how the current members joined, by dataset or by hand, with the reasons), `tiers` and `shared` (the members each other cohort shares); the catalog carries the registry's people once each by tier (`subjects`), each dataset's people (`dataset_subjects`) and the ID types an answer may name (`id_types`). Each is one grouped question over the fields above. The cohorts door lays `joined`, `tiers` and `shared` over its list where the engine serves the ask doors.
 
 ## [pack-mri-v1.5.3] - 2026-11-29
 
