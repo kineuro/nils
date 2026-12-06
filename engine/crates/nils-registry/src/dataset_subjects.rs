@@ -103,6 +103,11 @@ pub fn count(store: &mut Store, sources: &[i64]) -> Result<i64, Error> {
 /// `source` rows, as [`count`] counts one, in one grouped statement: the
 /// catalog's people of each dataset (2026-12-06), read at each epoch. A
 /// dataset with no `source` row, or none with a stack, answers none.
+///
+/// Each `source` row is of one dataset at most, as
+/// [`crate::place::dataset_sources`] gives them (the one that holds it most
+/// closely), so one `CASE` over the rows names each row's dataset; a stack
+/// with files in two datasets still counts in both, through its two rows.
 pub fn counts(
     store: &mut Store,
     datasets: &[(String, Vec<i64>)],
