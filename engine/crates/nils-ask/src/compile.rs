@@ -64,6 +64,7 @@ impl CompileError {
             message: self.message.clone(),
             next: "change the document as the message says; validate compiles what run would"
                 .to_string(),
+            dropped: None,
         }
     }
 
@@ -509,6 +510,10 @@ struct Term {
     /// `not_in` and `has` ask whether a name is among them, and a group
     /// keyed by it counts a row once under each name.
     members: bool,
+    /// The list is of the ID types a subject holds an ID of (`id_types`),
+    /// not of datasets: a group keyed by it counts a row once under each
+    /// type an answer may name.
+    ids: bool,
     /// The list is the datasets of the row's own stack, subject or session,
     /// which the layer's spine names, so whether a dataset is among them is
     /// asked of the stacks' holders by the dataset's `source` rows instead
@@ -523,6 +528,32 @@ struct Term {
     /// `none`), so `is_null` and `not_null` on it ask for that value.
     absent: Option<String>,
 }
+
+/// A subject's own fields a set reads above its base relation, by the
+/// subject of each row ([`Builder::people_field`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum People {
+    Tier,
+    IdTypes,
+}
+
+/// The subject fields of how a person is held (Nima, 2026-12-06): the tier
+/// of what the registry holds of them, and the ID types they hold an ID of.
+pub const DATA_TIER: &str = "data_tier";
+pub const ID_TYPES: &str = "id_types";
+/// The fields of a membership, on a subject set drawn of a cohort set: the
+/// dataset whose bring-in made it, or [`BY_HAND`], and a hand's reason.
+pub const JOINED_THROUGH: &str = "joined_through";
+pub const JOINED_REASON: &str = "joined_reason";
+/// What `joined_through` reads for a membership made any way but a
+/// dataset's bring-in.
+pub const BY_HAND: &str = "by_hand";
+/// The values of `data_tier`, from the least the registry holds of a
+/// person to the most.
+pub const TIER_IDS: &str = "ids_only";
+pub const TIER_OTHER: &str = "other_data";
+pub const TIER_USABLE: &str = "usable_images";
+pub const TIERS: [&str; 3] = [TIER_IDS, TIER_OTHER, TIER_USABLE];
 
 /// Whose datasets a list of names is: the row's stack's, or those of the
 /// stacks of its subject or its session.
@@ -548,6 +579,7 @@ impl Term {
             ci: None,
             param: None,
             members: false,
+            ids: false,
             holder: None,
             dated: None,
             absent: None,
@@ -826,6 +858,9 @@ struct Builder<'a> {
     counted_groups: Vec<String>,
     /// The count is read for its rows alone ([`Validated::counting_rows`]).
     rows_only: bool,
+    /// The count says who is under a grouped answer, with `in_groups`
+    /// ([`Validated::counting_people`]).
+    people: bool,
 }
 
 /// The groups a count level answer of a group set counts the subjects of:
@@ -1459,6 +1494,7 @@ impl<'a> Builder<'a> {
             ci: c.ci.map(|ci| format!("{alias}.{ci}")),
             param: None,
             members: false,
+            ids: false,
             holder: None,
             dated: dated_column(&c.table, &c.column),
             absent: None,
@@ -2148,6 +2184,130 @@ impl<'a> Builder<'a> {
         )))
     }
 
+    /// How a member joined its cohort, off the membership row (`cm`):
+    /// `joined_through` is the name of the dataset whose bring-in made the
+    /// membership, by the source its batch read (the dataset whose `source`
+    /// rows hold it), and `by_hand` for a membership any other way (a hand
+    /// with a reason, a list, a promotion); null for a bring-in whose
+    /// source no dataset holds now. `joined_reason` is the reason a
+    /// membership made by hand gives, null for a bring-in.
+    fn membership_term(&self, path: &str) -> Term {
+        let brought = "cm.source = 'digest'";
+        if path == JOINED_REASON {
+            return Term::plain(format!(
+                "(CASE WHEN {brought} THEN CAST(NULL AS TEXT) ELSE cm.reason END)"
+            ));
+        }
+        let mut whens = String::new();
+        for d in self.ctx.names.datasets() {
+            for source in &d.sources {
+                whens.push_str(&format!(" WHEN {source} THEN {}", sql_text(&d.name)));
+            }
+        }
+        let dataset = if whens.is_empty() {
+            "CAST(NULL AS TEXT)".to_string()
+        } else {
+            format!(
+                "(SELECT CASE jb.source_id{whens} END FROM {} jb WHERE jb.id = cm.batch_id)",
+                self.q("ingest_batch")
+            )
+        };
+        Term::plain(format!(
+            "(CASE WHEN {brought} THEN {dataset} ELSE {} END)",
+            sql_text(BY_HAND)
+        ))
+    }
+
+    /// Which of a subject's own lists a path of a set reads, worked out
+    /// from the subject of each row (`subj`) above the base relation: the
+    /// subject's `data_tier` and `id_types`, on a subject set by those
+    /// names and on a set of a grain below it as `subject.<name>`.
+    fn people_field(grain: Grain, path: &str) -> Option<People> {
+        let name = match grain {
+            Grain::Subject => path.strip_prefix("subject.").unwrap_or(path),
+            Grain::Session | Grain::Stack | Grain::Instance | Grain::Event => {
+                path.strip_prefix("subject.")?
+            }
+            _ => return None,
+        };
+        match name {
+            DATA_TIER => Some(People::Tier),
+            ID_TYPES => Some(People::IdTypes),
+            _ => None,
+        }
+    }
+
+    /// The tier of the subject `subj` names (Nima, 2026-12-06): what the
+    /// registry holds of them. `usable_images` where a stack set would hold
+    /// a stack of theirs under the clauses a question is read with where it
+    /// names no value of an axis (`crate::reading::default_clauses`, the
+    /// same clauses, compiled here as a stack set's `where` compiles them,
+    /// over the stacks a stack set sees: fingerprinted, not ruled out, none
+    /// of a sample sealed now where those are withheld); `other_data` where
+    /// they hold any other stack (a reformat, a scout, a working scan, a
+    /// display composite, one the pack ruled out) or a clinical record (an
+    /// event or a diagnosis in force, a birth date, a sex or a date of
+    /// death); `ids_only` where the registry holds nothing of them but the
+    /// subject and its IDs.
+    fn tier_of(&mut self, subj: &str, at: &str) -> R<String> {
+        let mut kinds = String::new();
+        for (axis, clause) in crate::reading::default_clauses(self.ctx.names) {
+            let values = self.axis_of("txa.axes", &axis);
+            let terms = vec![(axis_term(&axis), Term::plain(values))];
+            let kept = self.expr(&clause, &terms, "", at)?;
+            kinds.push_str(&format!(" AND {}", kept.sql));
+        }
+        let (series, stack_axis, stack) = (self.q("series"), self.q("stack_axis"), self.q("stack"));
+        let sealed = |b: &Self, stack: &str| {
+            b.not_sealed(stack)
+                .map(|s| format!(" AND {s}"))
+                .unwrap_or_default()
+        };
+        let usable = format!(
+            "EXISTS (SELECT 1 FROM {series} tse JOIN {stack_axis} txa ON txa.series_id = tse.id \
+             WHERE tse.subject_id = {subj} AND txa.fingerprinted = 1 AND txa.excluded = 0{}{kinds})",
+            sealed(self, "txa.stack_id")
+        );
+        let any_stack = format!(
+            "EXISTS (SELECT 1 FROM {series} tse JOIN {stack} tst ON tst.series_id = tse.id \
+             WHERE tse.subject_id = {subj}{})",
+            sealed(self, "tst.id")
+        );
+        let clinical = format!(
+            "EXISTS (SELECT 1 FROM {} tev WHERE tev.subject_id = {subj} AND tev.superseded_by IS NULL) \
+             OR EXISTS (SELECT 1 FROM {} tsd WHERE tsd.subject_id = {subj} AND tsd.superseded_by IS NULL) \
+             OR EXISTS (SELECT 1 FROM {} tsu WHERE tsu.id = {subj} AND (tsu.birth_date IS NOT NULL \
+             OR NULLIF(tsu.sex, '') IS NOT NULL OR tsu.deceased_at IS NOT NULL))",
+            self.q("event"),
+            self.q("subject_disease"),
+            self.q("subject"),
+        );
+        Ok(format!(
+            "(CASE WHEN {usable} THEN {} WHEN {any_stack} OR {clinical} THEN {} ELSE {} END)",
+            sql_text(TIER_USABLE),
+            sql_text(TIER_OTHER),
+            sql_text(TIER_IDS),
+        ))
+    }
+
+    /// The ID types the subject `subj` names holds an ID of, of those an
+    /// answer may name ([`Names::id_types`]), as one sorted list of names
+    /// joined by `, `, as a dataset list is: null where it holds none.
+    fn id_types_of(&self, subj: &str) -> String {
+        let named = self.ctx.names.id_types();
+        if named.is_empty() {
+            return "CAST(NULL AS TEXT)".into();
+        }
+        let listed: Vec<String> = named.iter().map(|n| sql_text(n)).collect();
+        format!(
+            "(SELECT {} FROM (SELECT DISTINCT sit.id_type AS n FROM {} sit \
+             WHERE sit.subject_id = {subj} AND sit.id_type IN ({})) sitn)",
+            self.sql.name_list("sitn.n"),
+            self.q("subject_id_type"),
+            listed.join(", ")
+        )
+    }
+
     /// Whether a level's fields are reachable from a grain's base.
     fn level_reachable(grain: Grain, level: &str) -> bool {
         let levels: &[&str] = match grain {
@@ -2165,6 +2325,16 @@ impl<'a> Builder<'a> {
     /// A field path in a set's own base, for the first layer.
     fn field_term(&self, set: &Set, frame: &Frame, path: &str) -> Option<Term> {
         let grain = set.grain;
+        // a membership's own fields, on a subject set drawn of a cohort set,
+        // read off the membership row the set's ancestor joins (`cm`)
+        if grain == Grain::Subject && matches!(path, JOINED_THROUGH | JOINED_REASON) {
+            let of_cohorts = set
+                .of
+                .as_ref()
+                .and_then(|o| self.ask.sets.get(o))
+                .is_some_and(|o| o.grain == Grain::Cohort);
+            return of_cohorts.then(|| self.membership_term(path));
+        }
         let (first, rest) = match path.split_once('.') {
             Some((f, r)) => (f, Some(r)),
             None => (path, None),
@@ -2608,6 +2778,7 @@ impl<'a> Builder<'a> {
                             ci: None,
                             param: None,
                             members: t.members,
+                            ids: t.ids,
                             holder: None,
                             dated: t.dated,
                             absent: t.absent.clone(),
@@ -2692,14 +2863,27 @@ impl<'a> Builder<'a> {
         // one reads the list itself and after `where` otherwise, and not at
         // all where every clause asks only whether a dataset is among them
         let mut lists: Vec<(String, Holder, String)> = Vec::new();
+        // a subject's tier and ID types, worked out by the row's subject
+        // above the base relation
+        let mut people: Vec<(People, String)> = Vec::new();
         for p in &wanted {
             if terms.iter().any(|(n, _)| n == p) {
+                continue;
+            }
+            if let Some(kind) = Self::people_field(set.grain, p) {
+                let col = field_col(p);
+                let mut layered = Term::plain(col.clone());
+                layered.members = kind == People::IdTypes;
+                layered.ids = kind == People::IdTypes;
+                people.push((kind, col));
+                terms.push((p.clone(), layered));
                 continue;
             }
             if let Some(t) = self.field_term(set, &frame, p) {
                 let col = field_col(p);
                 let mut layered = Term::plain(col.clone());
                 layered.members = t.members;
+                layered.ids = t.ids;
                 layered.holder = t.holder;
                 layered.dated = t.dated;
                 layered.absent = t.absent.clone();
@@ -2732,6 +2916,7 @@ impl<'a> Builder<'a> {
                     ci: None,
                     param: None,
                     members: false,
+                    ids: false,
                     holder: None,
                     dated: Some(Dated::Day),
                     absent: None,
@@ -2760,6 +2945,13 @@ impl<'a> Builder<'a> {
         let mut layer = format!("SELECT {} FROM {from}", projected.join(", "));
         if !wheres.is_empty() {
             layer.push_str(&format!(" WHERE {}", wheres.join(" AND ")));
+        }
+        for (kind, col) in people {
+            let value = match kind {
+                People::Tier => self.tier_of("q.subj", &path)?,
+                People::IdTypes => self.id_types_of("q.subj"),
+            };
+            layer = format!("SELECT q.*, {value} AS {col} FROM ({layer}) q");
         }
 
         // The bindings `where` may be read before: none of those it names,
@@ -2984,6 +3176,7 @@ impl<'a> Builder<'a> {
                         ci: None,
                         param: None,
                         members: expr.members,
+                        ids: expr.ids,
                         holder: None,
                         dated: expr.dated,
                         absent: expr.absent.clone(),
@@ -3090,6 +3283,7 @@ impl<'a> Builder<'a> {
                     ci: None,
                     param: None,
                     members: expr.members,
+                    ids: expr.ids,
                     holder: None,
                     dated: expr.dated,
                     absent: expr.absent.clone(),
@@ -3143,6 +3337,7 @@ impl<'a> Builder<'a> {
                     ci,
                     param: None,
                     members: t.members,
+                    ids: t.ids,
                     holder: None,
                     dated: t.dated,
                     absent: t.absent.clone(),
@@ -3163,6 +3358,7 @@ impl<'a> Builder<'a> {
                     ci: None,
                     param: None,
                     members: false,
+                    ids: false,
                     holder: None,
                     dated: (n == "date").then_some(Dated::Day),
                     absent: None,
@@ -3262,6 +3458,7 @@ impl<'a> Builder<'a> {
                                 ci: None,
                                 param: None,
                                 members: t.members,
+                                ids: t.ids,
                                 holder: None,
                                 dated: t.dated,
                                 absent: t.absent.clone(),
@@ -3278,6 +3475,7 @@ impl<'a> Builder<'a> {
                             ci: None,
                             param: None,
                             members: t.members,
+                            ids: t.ids,
                             holder: None,
                             dated: t.dated,
                             absent: t.absent.clone(),
@@ -3517,6 +3715,7 @@ impl<'a> Builder<'a> {
             ci: None,
             param: None,
             members: false,
+            ids: false,
             holder: None,
             dated: Some(Dated::Day),
             absent: None,
@@ -3594,13 +3793,18 @@ impl<'a> Builder<'a> {
                 // as an axis read with `each` counts a stack, and under null
                 // where none holds one
                 let col = format!("names_g{i}");
-                let mut names: Vec<String> = self
-                    .ctx
-                    .names
-                    .datasets()
-                    .into_iter()
-                    .map(|d| d.name)
-                    .collect();
+                // a list of ID types counts a row under each type an answer
+                // may name, a list of datasets under each dataset
+                let mut names: Vec<String> = if key.ids {
+                    self.ctx.names.id_types()
+                } else {
+                    self.ctx
+                        .names
+                        .datasets()
+                        .into_iter()
+                        .map(|d| d.name)
+                        .collect()
+                };
                 names.sort();
                 let alias = format!("dn{i}");
                 let own = key.holder.filter(|h| self.joins_datasets(*h));
@@ -4120,6 +4324,7 @@ impl<'a> Builder<'a> {
             ci: t.ci.as_deref().map(dot),
             param: None,
             members: t.members,
+            ids: t.ids,
             // the spine the holder is read by is this alias's
             holder: t.holder.filter(|_| !alias.is_empty()),
             dated: t.dated,
@@ -4190,6 +4395,7 @@ impl<'a> Builder<'a> {
             ci: None,
             param: Some((param, ty)),
             members: false,
+            ids: false,
             holder: None,
             dated: (ty == Type::Date).then_some(Dated::Day),
             absent: None,
@@ -4245,6 +4451,7 @@ impl<'a> Builder<'a> {
             ci: None,
             param: Some((param, ty)),
             members: false,
+            ids: false,
             holder: None,
             dated: Some(dated),
             absent: None,
@@ -4261,6 +4468,7 @@ impl<'a> Builder<'a> {
                 ci: None,
                 param: None,
                 members: false,
+                ids: false,
                 holder: None,
                 dated: Some(Dated::Day),
                 absent: None,
@@ -4631,6 +4839,7 @@ impl<'a> Builder<'a> {
                     ci: None,
                     param: None,
                     members: false,
+                    ids: false,
                     holder: None,
                     dated: Some(Dated::Day),
                     absent: None,
@@ -5682,6 +5891,7 @@ impl<'a> Builder<'a> {
                     ci: None,
                     param: None,
                     members: false,
+                    ids: false,
                     holder: None,
                     dated: a.dated,
                     absent: None,
@@ -5900,8 +6110,29 @@ impl<'a> Builder<'a> {
                 vec![0]
             };
         }
+        // 2026-12-06: who is under a grouped answer, each group's distinct
+        // subjects summed beside the distinct subjects of all of them, so a
+        // subject under two groups is seen to be: the pairs of a group and
+        // a subject under it, each once, however deep the groups go
+        let in_groups = if self.people {
+            self.answer_columns.push("in_groups".into());
+            if self.count_columns.contains(&1) {
+                self.count_columns.push(2);
+            }
+            let pairs = match &subject {
+                Some(s) => held(self.sql.as_bigint(&format!(
+                    "(SELECT COUNT(*) FROM (SELECT DISTINCT o.k AS gk, {s} AS gs FROM {} o{joins}) gp \
+                     WHERE gp.gs IS NOT NULL)",
+                    cte_name(&out.set)
+                ))),
+                None => self.sql.as_bigint("NULL"),
+            };
+            format!(", {pairs} AS in_groups_")
+        } else {
+            String::new()
+        };
         format!(
-            "SELECT {} AS rows_, {} AS subjects_ FROM ({counted}) c",
+            "SELECT {} AS rows_, {} AS subjects_{in_groups} FROM ({counted}) c",
             held(self.sql.as_bigint("c.n_rows")),
             held(self.sql.as_bigint("c.n_subjects")),
         )
@@ -6188,6 +6419,7 @@ pub fn compile(ask: &Ask, validated: &Validated, ctx: &Context<'_>) -> R<Compile
         list_guard_params: 0,
         counted_groups: counted,
         rows_only: validated.rows_only,
+        people: validated.people,
     };
     for name in &validated.order {
         b.current = Some(ask.sets[name].grain);

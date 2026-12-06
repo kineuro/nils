@@ -1527,6 +1527,11 @@ fn ask_run(home: &Home, args: AskRunArgs) -> Result<(), Exit> {
                 "drift": out.drift,
                 "job": job,
             });
+            // 2026-12-06: who is under a grouped answer, each once
+            let mut doc = doc;
+            if let Some(subjects) = &out.subjects {
+                doc["subjects"] = json!(subjects);
+            }
             // Wave 4c §6.1: the job row carries what it produced.
             job::set_result(registry.store(), job, &doc).map_err(|e| fail(e.to_string()))?;
             if args.json {

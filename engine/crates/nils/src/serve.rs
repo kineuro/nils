@@ -2692,7 +2692,25 @@ fn routed(
         // record 26 §9: the cohort doors, Data work
         // 2026-11-12: the list is answered at once from the kept one, the
         // cohorts' own rows as they are now, and gathered again apart
-        ["api", "cohorts"] if get => Ok(Reply::ok(crate::cohorts::list(registry)?)),
+        ["api", "cohorts"] if get => {
+            let mut list = crate::cohorts::list(registry)?;
+            // 2026-12-06: each cohort's people as the catalog counts them,
+            // each once: how its members joined, their tiers, and the
+            // members it shares with each other cohort
+            if let Some(people) = ask.cohort_people(doors, registry)
+                && let Some(docs) = list.as_array_mut()
+            {
+                for doc in docs {
+                    let Some(p) = doc["id"].as_i64().and_then(|id| people.get(&id)) else {
+                        continue;
+                    };
+                    for key in ["joined", "tiers", "shared"] {
+                        doc[key] = p[key].clone();
+                    }
+                }
+            }
+            Ok(Reply::ok(list))
+        }
         ["api", "cohorts", name] if get => {
             match nils_registry::cohort::show(registry.store(), name)? {
                 Some(mut doc) => {

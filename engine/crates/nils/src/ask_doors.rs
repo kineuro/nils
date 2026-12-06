@@ -53,6 +53,33 @@ fn readers_beside(registry: &Registry, doors: &Doors) -> Vec<Store> {
 }
 
 impl AskState {
+    /// 2026-12-06: what the catalog says of each cohort's people (how its
+    /// members joined, their tiers, the members it shares with each other
+    /// cohort), by the cohort's id, where the ask doors can build their
+    /// catalog; none where they cannot (no pack), and the cohorts door then
+    /// answers as before.
+    pub(crate) fn cohort_people(
+        &mut self,
+        doors: &Doors,
+        registry: &mut Registry,
+    ) -> Option<HashMap<i64, Value>> {
+        self.ensure(doors, registry).ok()?;
+        let (_, catalog) = self.catalog.as_ref()?;
+        Some(
+            catalog
+                .cohorts
+                .iter()
+                .filter(|c| c.tiers.is_some())
+                .map(|c| {
+                    (
+                        c.id,
+                        json!({"joined": c.joined, "tiers": c.tiers, "shared": c.shared}),
+                    )
+                })
+                .collect(),
+        )
+    }
+
     /// What the pack tells a model (§12.3), or none when it says nothing.
     pub(crate) fn model(
         &mut self,
@@ -809,7 +836,7 @@ fn answer(
                 handle::touch(registry.store(), h.id)
                     .map_err(|e| Reply::error(500, e.to_string()))?;
                 let page_rows = caps.page_rows.max(1) as usize;
-                return Ok(Reply::ok(json!({
+                let mut cached = json!({
                     "handle": h.id,
                     "hash": hash,
                     "grain": h.grain,
@@ -835,7 +862,12 @@ fn answer(
                     "produced_at": h.created_at,
                     "produced_by": h.principal,
                     "fresh": "POST again with fresh: true for a new run",
-                })));
+                });
+                // 2026-12-06: who is under a grouped answer, each once
+                if let Some(subjects) = &h.subjects {
+                    cached["subjects"] = json!(subjects);
+                }
+                return Ok(Reply::ok(cached));
             }
             // Wave 4c §6.4: the declaration block travels with the answer.
             let described = affordance::describe(
@@ -897,7 +929,7 @@ fn answer(
                     &catalog.locale,
                 )
             });
-            Ok(Reply::ok(json!({
+            let mut answered = json!({
                 "handle": out.handle.id,
                 "hash": out.hash,
                 "grain": out.handle.grain,
@@ -921,7 +953,12 @@ fn answer(
                 "identifiers": out.identifiers,
                 "inlined": out.inlined,
                 "epoch": epoch,
-            })))
+            });
+            // 2026-12-06: who is under a grouped answer, each once
+            if let Some(subjects) = &out.subjects {
+                answered["subjects"] = json!(subjects);
+            }
+            Ok(Reply::ok(answered))
         }
         ["api", "ask", "jobs"] if post => {
             let (ask, id) = document_of(registry, &doc)?;
@@ -1953,6 +1990,10 @@ fn answer(
             )
             .map_err(|e| Reply::error(500, e.to_string()))?;
             let mut v = json!({"handle": id, "page": page, "pages": pages, "columns": h.columns, "shaped": h.shaped(), "held_back": h.held_back(), "rows": rows});
+            // 2026-12-06: who is under a grouped answer, each once
+            if let Some(subjects) = &h.subjects {
+                v["subjects"] = json!(subjects);
+            }
             if withheld > 0 {
                 v["withheld_sealed"] = json!(withheld);
             }

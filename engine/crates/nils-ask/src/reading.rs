@@ -235,10 +235,12 @@ fn defaults(
             .collect();
         // a stack nothing has sorted yet holds no value: it is counted
         // where the value a sort gives by default is one of those counted
-        let unset = kin
-            .default
-            .as_ref()
-            .is_some_and(|d| kin.ask_default.contains(d));
+        let unset = counts_unset(&kin);
+        // the clause added, the one [`default_clause_of`] serves and the
+        // subject field `data_tier` reads, so the three are one rule
+        let Some(added) = default_clause_of(&axis, names) else {
+            continue;
+        };
         // the stack sets that hold rows of their own
         let stack =
             |set: &Set| set.grain == Grain::Stack && set.algebra.is_none() && set.group.is_none();
@@ -306,7 +308,7 @@ fn defaults(
             let (Some(at), Some(set)) = (written.get(&name), view.sets.get_mut(&name)) else {
                 continue;
             };
-            let clause = default_clause(&axis, &counted, unset);
+            let clause = added.clone();
             let example = one_more(&axis, &counted, &left_out, unset);
             out.push(Repair {
                 path: format!("{at}.where[{}]", set.where_.len()),
@@ -382,6 +384,19 @@ pub fn default_clause_of(axis: &str, names: &dyn Names) -> Option<Clause> {
     };
     let counted: Vec<String> = kin.ask_default.iter().map(word).collect();
     Some(default_clause(axis, &counted, counts_unset(&kin)))
+}
+
+/// Every axis's default clause, in the order of the axes: the clauses a
+/// stack set that names no value of their axes is read with, together the
+/// images a question counts unless it says otherwise. What the subject
+/// field `data_tier` holds a subject's stacks to for its tier
+/// `usable_images`, so the tier and a question's default are one rule.
+pub fn default_clauses(names: &dyn Names) -> Vec<(String, Clause)> {
+    names
+        .axes()
+        .into_iter()
+        .filter_map(|axis| default_clause_of(&axis, names).map(|c| (axis, c)))
+        .collect()
 }
 
 /// What the moves of a person changed, read as a question is: a stack set

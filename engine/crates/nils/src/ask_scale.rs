@@ -142,12 +142,66 @@ fn percentile(sorted: &[u128], p: f64) -> u128 {
     sorted[rank.clamp(1, sorted.len()) - 1]
 }
 
+/// How long each of the catalog's counts of people takes
+/// (`nils_catalog::people`), the fewest and the middle milliseconds of
+/// `runs`, with what it counted, beside the whole catalog's first build.
+fn people_timings(
+    registry: &mut nils_registry::Registry,
+    catalog: &Catalog,
+    runs: usize,
+    catalog_ms: u128,
+) -> Value {
+    use nils_catalog::people;
+    let mut out = serde_json::Map::new();
+    out.insert("catalog_build_ms".into(), json!(catalog_ms));
+    let mut time =
+        |name: &str, f: &mut dyn FnMut(&mut nils_registry::Store) -> Result<Value, String>| {
+            let mut ms: Vec<u128> = Vec::new();
+            let mut said = Value::Null;
+            for _ in 0..runs {
+                let started = Instant::now();
+                said = f(registry.store()).unwrap_or_else(|e| json!({"error": e}));
+                ms.push(started.elapsed().as_millis());
+            }
+            ms.sort_unstable();
+            out.insert(
+                name.to_string(),
+                json!({"min_ms": ms.first(), "p50_ms": percentile(&ms, 50.0), "counted": said}),
+            );
+        };
+    time("joined", &mut |s| {
+        people::joined(s, catalog).map(|v| json!(v.values().map(Vec::len).sum::<usize>()))
+    });
+    time("cohort_tiers", &mut |s| {
+        people::cohort_tiers(s, catalog).map(|v| json!(v.len()))
+    });
+    time("shared", &mut |s| {
+        people::shared(s).map(|v| json!(v.values().map(Vec::len).sum::<usize>()))
+    });
+    time("subjects", &mut |s| {
+        people::subjects(s, catalog).map(|v| json!(v))
+    });
+    time("datasets", &mut |s| {
+        people::datasets(s, catalog).map(|v| json!(v))
+    });
+    time("count", &mut |s| {
+        people::count(s, catalog).map(|v| json!({"cohorts": v.cohorts.len()}))
+    });
+    Value::Object(out)
+}
+
 fn time(home: &Home, args: TimeArgs) -> Result<(), Exit> {
     let mut registry = open(home)?;
     let pack = crate::ask_cli::load_pack(&args.pack_dir, &args.pack)?;
+    let built = Instant::now();
     let catalog = Catalog::build(&mut registry, &pack).map_err(|e| fail(e.to_string()))?;
+    let catalog_ms = built.elapsed().as_millis();
     let scheme = Scheme::default();
     let backend = format!("{:?}", registry.config().backend).to_lowercase();
+    // 2026-12-06: what the catalog's counts of people cost, each count
+    // apart, a few times: the catalog is built once an epoch and read at
+    // nearly every turn of a chat
+    let catalog_people = people_timings(&mut registry, &catalog, args.runs.max(1), catalog_ms);
     let read = |path: &PathBuf| -> Result<Value, Exit> {
         let text =
             std::fs::read_to_string(path).map_err(|e| usage(format!("{}: {e}", path.display())))?;
@@ -506,6 +560,7 @@ fn time(home: &Home, args: TimeArgs) -> Result<(), Exit> {
         "runs": args.runs,
         "timeout_ms": args.timeout_ms,
         "sessions_refresh": sessions_refresh,
+        "catalog_people": catalog_people,
         "shapes": shapes,
     });
     println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
