@@ -6,7 +6,8 @@
 //! Some axes of a pack are not read off the pictures at all: they are the
 //! pack's own rules applied to other axes (directory type, disposition,
 //! convertible, role and body region in the MRI pack), or a token of the header (quality,
-//! from ImageType). A rater answers the axes that need a person, and these
+//! from ImageType; MRI pack 1.6.0: its mark of a re-saved original reads the
+//! provenance and the construct as well). A rater answers the axes that need a person, and these
 //! are carried through the pack from that answer. They are the rater's
 //! answer carried through the pack's rules, never the pack's opinion of the
 //! stack, so a derived axis is refused where one of its rules would bring
@@ -491,7 +492,58 @@ mod tests {
             role.contains("modifier") && role.contains("base"),
             "{role:?}"
         );
-        assert!(depends(&pack, "quality", &asked, &derive).is_empty());
+        // MRI pack 1.6.0: quality is ImageType's tokens and the mark of a
+        // re-saved original, which is never put on a stack answered as a
+        // reformat or a projection, so it reads those two answers and no
+        // other.
+        let quality = depends(&pack, "quality", &asked, &derive);
+        assert_eq!(
+            quality,
+            ["construct", "provenance"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<BTreeSet<_>>()
+        );
+    }
+
+    /// MRI pack 1.6.0: a stack an export wrote again as ORIGINAL\SECONDARY
+    /// derives the mark and the disposition from the rater's answer: an
+    /// acquisition answered as one is a re-saved acquisition, and one
+    /// answered as a reformat is a reformat and no re-saved original.
+    #[test]
+    fn a_resaved_original_follows_the_answer() {
+        let pack = mri();
+        let asked = words(PHASE0);
+        let derive = infer(&pack, &asked).unwrap();
+        let s = stack(&[
+            ("text_series_description", "t1_mprage_sag"),
+            ("image_type", "ORIGINAL\\SECONDARY\\M\\NORM\\DIS2D"),
+            ("sop_class_uid", "1.2.840.10008.5.1.4.1.1.4"),
+            ("repetition_time", "2300"),
+            ("echo_time", "2.3"),
+            ("modality", "MR"),
+        ]);
+        let mut a = answer(&[
+            ("provenance", Some(&["RawRecon"])),
+            ("technique", Some(&["MPRAGE"])),
+            ("modifier", Some(&[])),
+            ("construct", Some(&[])),
+            ("base", Some(&["T1w"])),
+            ("body_part", Some(&["brain"])),
+            ("post_contrast", Some(&["not_given"])),
+        ]);
+        let got = super::derive(&pack, &s, Vec::new(), &asked, &derive, &a);
+        assert_eq!(got["quality"], Some(words(&["Resaved"])));
+        assert_eq!(got["disposition"], Some(words(&["acquisition"])));
+        a.insert("provenance".into(), Some(words(&["ProjectionDerived"])));
+        a.insert("construct".into(), Some(words(&["MPR"])));
+        let got = super::derive(&pack, &s, Vec::new(), &asked, &derive, &a);
+        assert_eq!(got["quality"], Some(Vec::new()));
+        assert_eq!(got["disposition"], Some(words(&["reformat"])));
+        // can't tell on the construct: the mark cannot be told either
+        a.insert("construct".into(), None);
+        let got = super::derive(&pack, &s, Vec::new(), &asked, &derive, &a);
+        assert_eq!(got["quality"], None);
     }
 
     fn stack(fields: &[(&str, &str)]) -> Stack {
