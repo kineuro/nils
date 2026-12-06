@@ -661,6 +661,37 @@ impl Resolver {
         self.identities.put(lookup, subject_id);
     }
 
+    /// The ID types of the identity rows of the batch in flight, each
+    /// subject with each type, written in the registry's own transaction
+    /// before it commits (schema 121, `nils_registry::subject_types`): a
+    /// question reads them from the registry and never from the linkage
+    /// store, whose rows follow the commit. Only the types' names, never a
+    /// value.
+    pub fn note_types(&self, registry: &mut Store) -> Result<(), HomeError> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let known = [
+            Some(&self.id_type),
+            Some(&self.fallback),
+            self.reserve.as_ref(),
+        ];
+        let name_of = |id: i64| {
+            known
+                .iter()
+                .flatten()
+                .find(|t| t.id == id)
+                .map(|t| t.name.clone())
+        };
+        let pairs: Vec<(i64, String)> = self
+            .pending
+            .iter()
+            .filter_map(|r| Some((r.subject_id, name_of(r.id_type_id)?)))
+            .collect();
+        nils_registry::subject_types::note(registry, &pairs)?;
+        Ok(())
+    }
+
     /// The identity rows of the batch just committed (§9.3).
     pub fn file_identities(&mut self) -> Result<(), HomeError> {
         if self.pending.is_empty() {

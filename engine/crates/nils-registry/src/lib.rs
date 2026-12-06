@@ -72,6 +72,7 @@ pub mod shape_sweep;
 pub mod spelling;
 pub mod stack_axis;
 pub mod store;
+pub mod subject_types;
 pub mod suggestion;
 pub mod time;
 pub mod verify;

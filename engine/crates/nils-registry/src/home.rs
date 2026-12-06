@@ -379,6 +379,8 @@ impl Home {
         if let Some(marker) = &meta.never_kept_by_shape {
             set_meta(&mut store, crate::shape_sweep::MARKER, marker)?;
         }
+        // a fresh linkage store holds no identity, so nothing is backfilled
+        set_meta(&mut store, crate::subject_types::MARK, &now_iso())?;
         store.commit()?;
 
         let mut linkage = self.open_store(&config, Kind::Linkage)?;
@@ -497,6 +499,14 @@ impl Home {
                 get_meta(&mut registry.store, crate::shape_sweep::MARKER)
                     .ok()
                     .flatten();
+        }
+        // Schema 121: the ID types each subject holds an ID of, made whole
+        // from the linkage store once after the update that added them; a
+        // linkage store that cannot be read now is tried at the next open
+        if mend && let Err(e) = crate::subject_types::backfill(&mut registry) {
+            eprintln!(
+                "nils: the ID types of the subjects could not be read from the linkage store: {e}; the next open tries again"
+            );
         }
         Ok(registry)
     }
