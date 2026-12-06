@@ -1905,6 +1905,14 @@ pub(crate) fn purge_now(
 ) -> Result<(linkage::Purged, i64), String> {
     let purged = linkage::purge(store, target.subject.as_ref().map(|(_, id)| *id))
         .map_err(|e| e.to_string())?;
+    // the ID types the registry keeps of the subjects follow (schema 121)
+    match target.subject.as_ref() {
+        Some((_, id)) => {
+            nils_registry::subject_types::refresh(registry.store(), store, &[*id]).map(|_| ())
+        }
+        None => nils_registry::subject_types::rebuild(registry.store(), store).map(|_| ()),
+    }
+    .map_err(|e| e.to_string())?;
     let code = target.subject.as_ref().map(|(c, _)| c.as_str());
     let name = match code {
         Some(c) => format!("subject {c}"),

@@ -99,6 +99,71 @@ pub fn count(store: &mut Store, sources: &[i64]) -> Result<i64, Error> {
     store.query(&sql, &[])?[0].int(0)
 }
 
+/// How many subjects are counted in each of several datasets, each by its
+/// `source` rows, as [`count`] counts one, in one grouped statement: the
+/// catalog's people of each dataset (2026-12-06), read at each epoch. A
+/// dataset with no `source` row, or none with a stack, answers none.
+pub fn counts(
+    store: &mut Store,
+    datasets: &[(String, Vec<i64>)],
+) -> Result<Vec<(String, i64)>, Error> {
+    let mut out: Vec<(String, i64)> = datasets.iter().map(|(n, _)| (n.clone(), 0)).collect();
+    let mut whens = String::new();
+    let mut all: Vec<i64> = Vec::new();
+    for (i, (_, sources)) in datasets.iter().enumerate() {
+        for s in sources {
+            whens.push_str(&format!(" WHEN {s} THEN {i}"));
+            all.push(*s);
+        }
+    }
+    if all.is_empty() {
+        return Ok(out);
+    }
+    let schema = store.schema();
+    let sql = format!(
+        "SELECT CASE m.source_id{whens} END, COUNT(DISTINCT m.subject_id) FROM \
+         (SELECT hss.source_id, hse.subject_id FROM {} hst {} JOIN {} hse ON hse.id = hst.series_id \
+         WHERE hss.source_id IN ({})) m JOIN {} su ON su.id = m.subject_id \
+         WHERE su.merged_into IS NULL GROUP BY 1",
+        qualified(schema, "stack"),
+        holders(schema, "hst", "hss"),
+        qualified(schema, "series"),
+        list(&all),
+        qualified(schema, "subject"),
+    );
+    // read once, never cached: a plan kept for the statement would keep
+    // the parallel workers the second read goes without
+    let read = |store: &mut Store| -> Result<Vec<crate::store::Row>, Error> {
+        let mut rows = Vec::new();
+        store.query_stream(&sql, &[], |r| {
+            rows.push(r);
+            Ok(true)
+        })?;
+        Ok(rows)
+    };
+    let rows = match read(store) {
+        // Postgres had no shared memory for the statement's parallel
+        // workers: once more without them, as the ask's executor does
+        Err(e) if store.schema().is_some() && e.to_string().contains("shared memory segment") => {
+            store.begin_read()?;
+            let rows = store
+                .batch("SET LOCAL max_parallel_workers_per_gather = 0")
+                .and_then(|()| read(store));
+            let _ = store.end_read();
+            rows?
+        }
+        other => other?,
+    };
+    for r in rows {
+        if let Some(i) = r.opt_int(0)?
+            && let Some(row) = out.get_mut(i as usize)
+        {
+            row.1 = r.int(1)?;
+        }
+    }
+    Ok(out)
+}
+
 /// The subjects counted in a dataset, by id: what a pick run for the
 /// dataset decides and what its main scans count.
 pub fn of(store: &mut Store, sources: &[i64]) -> Result<BTreeSet<i64>, Error> {

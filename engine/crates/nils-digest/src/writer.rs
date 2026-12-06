@@ -316,7 +316,12 @@ impl<'a> Writer<'a> {
     /// next table.
     pub fn write(&mut self, batch: &Batch, progress: &Progress) -> Result<(), HomeError> {
         self.registry.store().begin()?;
-        match self.write_rows(batch, progress) {
+        let written = self.write_rows(batch, progress).and_then(|()| {
+            // the ID types of the identities the batch files, in its own
+            // transaction (schema 121)
+            self.resolver.note_types(self.registry.store())
+        });
+        match written {
             Ok(()) => {
                 if let Some(s) = self.script {
                     s.inside_transaction(self.written.writes);

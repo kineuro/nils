@@ -3309,7 +3309,8 @@ fn the_dataset_field_answers_at_every_door_that_runs_a_question() {
     for level in ["stack", "session", "subject"] {
         let (status, page) = server.request(
             "GET",
-            &format!("/api/ask/catalog/{level}?after=data"),
+            // `datas`, past the subject's `data_tier` (2026-12-06)
+            &format!("/api/ask/catalog/{level}?after=datas"),
             None,
             reader,
         );

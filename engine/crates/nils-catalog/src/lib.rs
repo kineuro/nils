@@ -145,6 +145,7 @@ pub fn level_fields() -> BTreeMap<(String, String), Field> {
 pub use nils_ask::moves::PRESETS;
 
 pub mod families;
+pub mod people;
 
 /// One field of one level, as the catalog serves it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -293,6 +294,19 @@ pub struct CohortRecord {
     /// the cohort's own date, not a subject's, so the chat can say which
     /// cohort was made when (2026-10-12).
     pub created_at: String,
+    /// 2026-12-06: how the current members joined, one row per dataset
+    /// whose bring-in made their memberships or `by_hand`, largest first;
+    /// the rows sum to `members`. Absent where it could not be counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<Vec<people::Joined>>,
+    /// What the registry holds of the current members, each in one of the
+    /// three tiers (`data_tier`); they sum to `members`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<people::Tiers>,
+    /// For each other cohort in use that shares members with this one, how
+    /// many of this one's current members are its current members too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<Vec<people::Shared>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -364,7 +378,18 @@ pub struct Catalog {
     pub kinds: Vec<KindRecord>,
     pub diseases: Vec<DiseaseRecord>,
     pub namespaces: Vec<String>,
+    /// 2026-12-06: the ID types an answer may name, by name: the built-in
+    /// types and the registry's own whose values the registry keeps
+    /// (`nils_registry::linkage::keeps`), the values of the subject field
+    /// `id_types`.
+    pub id_types: Vec<String>,
     pub cohorts: Vec<CohortRecord>,
+    /// 2026-12-06: the registry's people, every subject once, by tier;
+    /// none where they could not be counted.
+    pub subjects: Option<people::Subjects>,
+    /// The distinct subjects whose files each dataset holds, in the order
+    /// of `datasets`; none where they could not be counted.
+    pub dataset_subjects: Option<Vec<people::DatasetSubjects>>,
     pub schemes: Vec<SchemeRecord>,
     pub roles: Vec<String>,
     pub pick_models: Vec<String>,
@@ -456,6 +481,11 @@ fn fixed_fields() -> Vec<Field> {
             // Wave 7a: the name of a source place, through the sources
             // holding a file of a stack
             (_, "dataset") => (DATASET_TABLE, "name"),
+            // 2026-12-06: how a person is held, worked out by the ask
+            // itself, so no column is read by name
+            ("subject", "data_tier" | "id_types" | "joined_through" | "joined_reason") => {
+                ("", path)
+            }
             ("cohort", _) => ("cohort", path),
             ("subject", _) => ("subject", path),
             // what a scheme says of a session sits beside the cache, one
@@ -485,6 +515,10 @@ fn fixed_fields() -> Vec<Field> {
         Field {
             values: match (level, path) {
                 ("stack", "acquisition_family") => family_values(),
+                ("subject", "data_tier") => nils_ask::compile::TIERS
+                    .iter()
+                    .map(|t| t.to_string())
+                    .collect(),
                 _ => Vec::new(),
             },
             level: level.into(),
@@ -594,6 +628,46 @@ fn fixed_fields() -> Vec<Field> {
             false,
             "registry",
             "the datasets holding some of the subject's stacks, by name: a dataset is a folder of stacks and a subject is counted in it when some of its stacks are there (only a cohort has members); null for a subject with no stack in any; = and in ask whether one is among them",
+        ),
+        f(
+            "subject",
+            "data_tier",
+            "text",
+            Technical,
+            false,
+            false,
+            "registry",
+            "what the registry holds of the person, one of three: ids_only (the subject and its IDs, nothing else), other_data (no usable image, but a stack of another kind such as a reformat or a scout, or a clinical record) or usable_images (a stack a question counts by default); count people at the subject grain by it",
+        ),
+        f(
+            "subject",
+            "id_types",
+            "text",
+            Technical,
+            false,
+            false,
+            "registry",
+            "the ID types the subject holds an ID of, by name, never a value, only types an answer may name; null for none; = and in ask whether one is among them, and a group by it counts a subject under each of its types",
+        ),
+        f(
+            "subject",
+            "joined_through",
+            "text",
+            Technical,
+            false,
+            false,
+            "registry",
+            "how the member joined the cohort: the dataset whose bring-in made the membership, or by_hand; read on a subject set drawn of a cohort set, once a membership",
+        ),
+        f(
+            "subject",
+            "joined_reason",
+            "text",
+            Technical,
+            false,
+            false,
+            "registry",
+            "the reason given where a member was added by hand; null for a bring-in; read on a subject set drawn of a cohort set",
         ),
         f(
             "subject",
@@ -1981,11 +2055,28 @@ impl Catalog {
         // does not keep, the generator's (record 55 B2) or a reserve
         // number's (2026-10-16), so neither is a namespace of any registry's
         // (2026-10-10, the generator's type made built in)
-        let namespaces = nils_registry::schema::ID_TYPES
+        let namespaces: Vec<String> = nils_registry::schema::ID_TYPES
             .iter()
             .filter(|(n, _)| nils_registry::linkage::keeps(n))
             .map(|(n, _)| n.to_string())
             .collect();
+        // 2026-12-06: the ID types an answer may name, the namespaces' rule
+        // over the built-in types and the registry's own (a study's ID
+        // type), as the registry keeps them beside its subjects
+        let mut id_types = namespaces.clone();
+        for r in store.query(
+            &format!(
+                "SELECT DISTINCT id_type FROM {}",
+                store.qualified(nils_registry::subject_types::TABLE)
+            ),
+            &[],
+        )? {
+            let name = r.text(0)?.to_string();
+            if nils_registry::linkage::keeps(&name) && !id_types.contains(&name) {
+                id_types.push(name);
+            }
+        }
+        id_types.sort();
         let mut cohorts = Vec::new();
         let created = store.dialect().text_of_qualified(
             Some("c"),
@@ -2008,6 +2099,9 @@ impl Catalog {
                 owner: r.text(2)?.to_string(),
                 members: r.int(3)?,
                 created_at: r.opt_text(4)?.unwrap_or_default().to_string(),
+                joined: None,
+                tiers: None,
+                shared: None,
             });
         }
         let mut schemes = Vec::new();
@@ -2110,7 +2204,10 @@ impl Catalog {
             kinds,
             diseases,
             namespaces,
+            id_types,
             cohorts,
+            subjects: None,
+            dataset_subjects: None,
             schemes,
             roles,
             pick_models,
@@ -2138,7 +2235,33 @@ impl Catalog {
         for (axis, clause) in catalog.axes.iter_mut().zip(clauses) {
             axis.ask_default_clause = clause;
         }
+        if let Some(f) = catalog
+            .fields
+            .get_mut(&("subject".to_string(), "id_types".to_string()))
+        {
+            f.values = catalog.id_types.clone();
+        }
+        // 2026-12-06: the people, each counted once, by the questions that
+        // read them; a registry they cannot be counted on still has its
+        // catalog, without them, and says why on stderr
+        match people::count(registry.store(), &catalog) {
+            Ok(counted) => catalog.lay_people(counted),
+            Err(e) => eprintln!("nils: the catalog's counts of people could not be made: {e}"),
+        }
         Ok(catalog)
+    }
+
+    /// What [`people::count`] counted, laid over the cohorts and the
+    /// registry's totals.
+    pub fn lay_people(&mut self, mut counted: people::People) {
+        for c in &mut self.cohorts {
+            let p = counted.cohorts.remove(&c.id).unwrap_or_default();
+            c.joined = Some(p.joined);
+            c.tiers = Some(p.tiers);
+            c.shared = Some(p.shared);
+        }
+        self.subjects = Some(counted.subjects);
+        self.dataset_subjects = Some(counted.datasets);
     }
 
     /// Wave 7a: read the datasets again where a place or a source changed
@@ -2150,6 +2273,14 @@ impl Catalog {
         if stamp != self.datasets_stamp {
             self.datasets = place::dataset_sources(store)?;
             self.datasets_stamp = stamp;
+            // each dataset's people, counted again over the datasets now
+            self.dataset_subjects = match people::datasets(store, self) {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    eprintln!("nils: the datasets' people could not be counted: {e}");
+                    None
+                }
+            };
         }
         Ok(())
     }
@@ -2265,6 +2396,7 @@ impl Catalog {
             "kinds": self.kinds_for(scope),
             "diseases": self.diseases,
             "namespaces": self.namespaces,
+            "id_types": self.id_types,
             "cohorts": self.cohorts,
             "datasets": self.datasets.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
             "schemes": self.schemes,
@@ -2280,6 +2412,14 @@ impl Catalog {
         });
         // the pack's families, where it has any: each file whole
         let mut doc = doc;
+        // 2026-12-06: the registry's people, each once, and each dataset's,
+        // where they were counted
+        if let Some(s) = &self.subjects {
+            doc["subjects"] = json!(s);
+        }
+        if let Some(d) = &self.dataset_subjects {
+            doc["dataset_subjects"] = json!(d);
+        }
         if !self.families.is_empty() {
             doc["families"] = json!(self.families);
         }
@@ -2508,6 +2648,10 @@ impl Names for Catalog {
                 )
             })
             .collect()
+    }
+
+    fn id_types(&self) -> Vec<String> {
+        self.id_types.clone()
     }
 
     fn datasets(&self) -> Vec<Dataset> {

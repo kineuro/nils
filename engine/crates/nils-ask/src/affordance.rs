@@ -184,6 +184,7 @@ pub fn apply(
             next: format!(
                 "POST /api/ask/options for document {document_id} and apply against its token"
             ),
+            dropped: None,
         })
     };
     if epoch != current {
@@ -250,6 +251,11 @@ pub struct Preview {
     /// identifying field where the group holds too few subjects, and why.
     #[serde(default)]
     pub held_back: Vec<crate::exec::HeldBack>,
+    /// 2026-12-06: who is under a grouped answer, each once, beside each
+    /// group's own summed ([`crate::run::Subjects`]); absent on any other
+    /// answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<crate::run::Subjects>,
 }
 
 /// A preview of the answer: `rows` rows at record or aggregate level, the
@@ -283,7 +289,9 @@ pub fn preview(
         _ => Some(rows.max(1)),
     };
     let (_, answer) = runner.answer(registry, &ask, &validated, None, limit)?;
+    let subjects = crate::run::people_under(registry, &mut runner, &ask, s.names, s.scope)?;
     Ok(Preview {
+        subjects,
         level: ask.out.level,
         columns: answer.columns.clone(),
         rows: answer
@@ -626,20 +634,40 @@ pub fn values_containing(
     };
     // the rows searched: every row of the level, or those whose value
     // contains the text
-    let rows_of = || match contains {
-        Some(text) => serde_json::json!({
-            "grain": level,
-            "where": [["contains", {}, ["field", {}, field], text]]
-        }),
-        None => serde_json::json!({"grain": level}),
+    // 2026-12-06: how a member joined is the membership's, read over the
+    // members of every cohort, a member of two under each of its ways in
+    let membership = level == "subject"
+        && matches!(
+            field,
+            crate::compile::JOINED_THROUGH | crate::compile::JOINED_REASON
+        );
+    let rows_of = || {
+        let mut v = match contains {
+            Some(text) => serde_json::json!({
+                "grain": level,
+                "where": [["contains", {}, ["field", {}, field], text]]
+            }),
+            None => serde_json::json!({"grain": level}),
+        };
+        if membership {
+            v["of"] = serde_json::json!("members_of");
+        }
+        v
+    };
+    let sets_of = |key: Value| {
+        let mut sets = serde_json::json!({
+            "v": rows_of(),
+            "g": {"grain": "group", "group": {"of": "v", "by": [key]}}
+        });
+        if membership {
+            sets["members_of"] = serde_json::json!({"grain": "cohort"});
+        }
+        sets
     };
     let text = serde_json::json!({
         "ast_version": 1,
         "name": format!("values of {level}.{field}"),
-        "sets": {
-            "v": rows_of(),
-            "g": {"grain": "group", "group": {"of": "v", "by": [key.clone()]}}
-        },
+        "sets": sets_of(key.clone()),
         "keep": ["g"],
         "out": {
             "set": "g",
@@ -653,10 +681,7 @@ pub fn values_containing(
     let distinct_text = serde_json::json!({
         "ast_version": 1,
         "name": format!("distinct of {level}.{field}"),
-        "sets": {
-            "v": rows_of(),
-            "g": {"grain": "group", "group": {"of": "v", "by": [key]}}
-        },
+        "sets": sets_of(key),
         "keep": ["g"],
         "out": {"set": "g", "level": "count"}
     });

@@ -2458,6 +2458,8 @@ fn counted(
             .collect();
         warnings.extend(found);
         warnings.extend(first);
+        // people a default clause left out of a group or a count of them
+        warnings.extend(people_dropped(ask, &repairs, &stage_counts));
     }
     // unresolved values
     let mut unresolved = Vec::new();
@@ -2540,6 +2542,145 @@ fn counted(
 /// The rows and the subjects each stage of the funnel kept, by set and
 /// stage.
 type StageCounts = BTreeMap<(String, String), (Option<i64>, Option<i64>)>;
+
+/// What the warning `people_dropped_by_default` says to do (2026-12-06).
+pub const PEOPLE_DROPPED_NEXT: &str = "count the people at the subject grain (data_tier tells who holds usable images), or name every kind of image in the stack set";
+
+/// The sets an answer reaches its rows through: its own, the child of each
+/// group, the sets each is drawn from or is of, each set one reads through
+/// `has`, and an algebra's operands, and theirs in turn.
+fn reached(ask: &Ask) -> Vec<String> {
+    let mut out = vec![ask.out.set.clone()];
+    let mut at = 0;
+    while at < out.len() {
+        if let Some(set) = ask.sets.get(&out[at]) {
+            let mut read: Vec<String> = Vec::new();
+            if let Some(Src::Set(s)) = &set.from {
+                read.push(s.clone());
+            }
+            read.extend(set.of.clone());
+            read.extend(set.group.as_ref().map(|g| g.of.clone()));
+            read.extend(set.has.iter().map(|h| h.set.clone()));
+            read.extend(set.algebra.iter().flat_map(|a| a.sets.clone()));
+            for r in read {
+                if !out.contains(&r) && ask.sets.contains_key(&r) {
+                    out.push(r);
+                }
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+/// The set and the place in its `where` of a clause a repair added, from
+/// the repair's path: `sets.<set>.where[i]`, or a pipeline's stage, which
+/// desugar names `p<n>` where it has no name of its own.
+fn added_at(path: &str) -> Option<(String, usize)> {
+    let (set, place) = path.rsplit_once(".where[")?;
+    let place: usize = place.strip_suffix(']')?.parse().ok()?;
+    let set = match set.strip_prefix("sets.") {
+        Some(name) => name.to_string(),
+        None => {
+            let i: usize = set
+                .strip_prefix("pipeline[")?
+                .strip_suffix(']')?
+                .parse()
+                .ok()?;
+            format!("p{}", i + 1)
+        }
+    };
+    Some((set, place))
+}
+
+/// 2026-12-06 (Nima: "It is important we do not double count subject"):
+/// a group or a count that reaches its people through a stack set whose
+/// clause on an axis the reading added by default (a repair of kind
+/// `default`), where that clause left out people: those whose stacks in
+/// the set are all of kinds the default does not count (reformats, scouts,
+/// working scans), so a whole site whose members hold only reformats
+/// shows no row. The people are the set's subjects at the stage before the
+/// clause less those after it, as the funnel counted them; nothing is said
+/// where it dropped none, where either count is held back, or where the
+/// funnel did not reach the clause.
+fn people_dropped(ask: &Ask, repairs: &[Repair], stage_counts: &StageCounts) -> Vec<Issue> {
+    let grouped = ask
+        .sets
+        .get(&ask.out.set)
+        .is_some_and(|s| s.group.is_some());
+    if !grouped && ask.out.level != Level::Count {
+        return Vec::new();
+    }
+    let reach = reached(ask);
+    let mut out: Vec<Issue> = Vec::new();
+    for r in repairs {
+        let Some(read) = r.read.as_ref().filter(|read| read.kind == "default") else {
+            continue;
+        };
+        let Some((name, place)) = added_at(&r.path) else {
+            continue;
+        };
+        let Some(set) = ask.sets.get(&name) else {
+            continue;
+        };
+        if set.grain != Grain::Stack || !reach.contains(&name) {
+            continue;
+        }
+        let all = steps(set);
+        // the clause as the repair wrote it, at its place, or wherever the
+        // set holds it now
+        let wanted = |c: &Clause| {
+            c.op == "in"
+                && matches!(c.args.first(), Some(Arg::Clause(a)) if a.op == "axis" && a.ref_name() == Some(read.axis.as_str()))
+        };
+        let Some(clause) = set
+            .where_
+            .get(place)
+            .filter(|c| wanted(c))
+            .or_else(|| set.where_.iter().find(|c| wanted(c)))
+        else {
+            continue;
+        };
+        let label = format!("where {}", clause_text(clause));
+        let Some(at) = all.iter().position(|(_, l)| *l == label) else {
+            continue;
+        };
+        let Some((_, before_label)) = at.checked_sub(1).and_then(|b| all.get(b)) else {
+            continue;
+        };
+        let subjects = |stage: &str| {
+            stage_counts
+                .get(&(name.clone(), stage.to_string()))
+                .and_then(|c| c.1)
+        };
+        let (Some(before), Some(after)) = (subjects(before_label), subjects(&label)) else {
+            continue;
+        };
+        if after >= before {
+            continue;
+        }
+        let dropped = before - after;
+        let kinds = read
+            .as_values
+            .as_ref()
+            .map(|v| v.join(" and "))
+            .unwrap_or_else(|| read.as_value.clone());
+        out.push(Issue {
+            code: Code::PeopleDroppedByDefault,
+            path: format!("sets.{name}"),
+            message: format!(
+                "{name} keeps only the images a question counts by default ({} {kinds}), \
+                 which no clause of the question named: {dropped} of the {before} people with \
+                 stacks in it hold only other kinds of image (a reformat, a scout, a working scan) \
+                 and are left out of this answer",
+                read.axis
+            ),
+            next: PEOPLE_DROPPED_NEXT.to_string(),
+            dropped: Some(dropped),
+        });
+    }
+    out
+}
 
 /// The functions that answer how far apart two dates are, the first less
 /// the second.
@@ -2691,6 +2832,7 @@ fn reversed_dates(
                         "this filter keeps no rows, and with the two dates the other way round it keeps some: {function}(a, b) is a minus b: put the later date first"
                     ),
                     next: format!("swap the two dates of the {function} at {at}"),
+                    dropped: None,
                 });
             }
         }
@@ -3271,6 +3413,7 @@ fn narrow_values(
             path: format!("sets.{name}.where[{i}]"),
             message,
             next,
+            dropped: None,
         });
     }
     // these counts are a hint: the time they ran past is not the counts'
@@ -3568,6 +3711,7 @@ fn emptied_by(
                 next: format!(
                     "a condition the question's words say of all the items does not hold on {name}: leave sets.{name}.where[{emptied_at}] off {name} and say so in the answer; where the words put {that} on {name} itself, no {grain} holds it and none is the answer"
                 ),
+                dropped: None,
             });
             continue;
         };
@@ -3631,6 +3775,7 @@ fn emptied_by(
             path: format!("sets.{owner}.where[{i}]"),
             message,
             next,
+            dropped: None,
         });
     }
     // these counts are a hint: the time they ran past is not the counts'.

@@ -1226,6 +1226,24 @@ fn build_registry() -> Vec<Table> {
         )
         .keyed_by("stack_id")
         .index(&["family"]),
+        // The ID types each subject holds an ID of (schema 121): one row a
+        // subject and type, the type by its name, never a value, a lookup
+        // or a ciphertext. The linkage store is the place of truth, on a
+        // connection and, on SQLite, in a file of its own, so a question
+        // cannot join it; this table is what the ask reads (`id_types`) and
+        // the catalog counts. It is made again for a subject wherever the
+        // linkage store files, moves or removes its identities
+        // (`crate::subject_types`), and whole once after the update.
+        Table::new(
+            "subject_id_type",
+            vec![
+                col("id", Type::Id),
+                req("subject_id", Type::Int),
+                req("id_type", Type::Text),
+            ],
+        )
+        .unique(&["subject_id", "id_type"])
+        .index(&["id_type"]),
         Table::new(
             "classification_evidence",
             vec![
@@ -2545,6 +2563,11 @@ fn build_registry() -> Vec<Table> {
                 col("withdrawn_why", Type::Text),
                 // Wave 4c §5.5: who acted for the principal that ran it.
                 col("actor", Type::Json),
+                // Schema 121: where the answer is a group whose groups hold
+                // subjects, the people under them, each once, beside the sum
+                // of each group's own: {distinct, in_groups, overlap}. Null
+                // on any other answer and on a handle from before.
+                col("subjects", Type::Json),
             ],
         )
         .unique(&["name"]),

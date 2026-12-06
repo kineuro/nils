@@ -155,6 +155,58 @@ pub struct Outcome {
     pub measured: Measured,
     pub identifiers: Vec<String>,
     pub inlined: Vec<Inlined>,
+    /// Who is under a grouped answer ([`people_under`]); none where the
+    /// answer is no group of rows with subjects.
+    pub subjects: Option<Subjects>,
+}
+
+/// The people under a grouped answer (2026-12-06): `distinct` the subjects
+/// of all its groups, each once; `in_groups` each group's distinct subjects
+/// summed; `overlap` whether a subject is under more than one group, so the
+/// groups' counts add up to more people than there are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Subjects {
+    pub distinct: i64,
+    pub in_groups: i64,
+    pub overlap: bool,
+}
+
+/// Who is under a grouped answer: where the answer's set is a group at
+/// level record or aggregate whose groups hold subjects, one count of the
+/// set (the subjects under all its groups, as a count of it says them) with
+/// each group's own beside it ([`Validated::counting_people`]). None for
+/// any other answer, a group over rows with no subject (a group of cohorts
+/// by name), and a count held back.
+pub(crate) fn people_under(
+    registry: &mut Registry,
+    runner: &mut Runner<'_>,
+    ask: &Ask,
+    names: &dyn Names,
+    scope: &Scope,
+) -> Result<Option<Subjects>, RunError> {
+    let grouped = ask
+        .sets
+        .get(&ask.out.set)
+        .is_some_and(|s| s.group.is_some());
+    if !grouped || !matches!(ask.out.level, Level::Record | Level::Aggregate) {
+        return Ok(None);
+    }
+    let counted = count_level(ask, &ask.out.set);
+    let v = validate(&counted, names, scope)
+        .map_err(AskError::Invalid)?
+        .counting_people();
+    let (_, a) = runner.answer(registry, &counted, &v, None, None)?;
+    let Some(r) = a.rows.first() else {
+        return Ok(None);
+    };
+    Ok(match (r.opt_int(1)?, r.opt_int(2)?) {
+        (Some(distinct), Some(in_groups)) => Some(Subjects {
+            distinct,
+            in_groups,
+            overlap: in_groups > distinct,
+        }),
+        _ => None,
+    })
 }
 
 /// Both SQL texts of an ask, for `explain`.
@@ -206,6 +258,7 @@ pub fn suppression_of(scope: &Scope) -> Value {
         "quasi_totals": "held_to_k",
         "quasi_counts": "held_below_k",
         "quasi_lists": "held_below_k",
+        "subjects": "counted",
     })
 }
 
@@ -749,6 +802,8 @@ fn run_at(registry: &mut Registry, req: Request<'_>, depth: usize) -> Result<Out
         }
     }
     let stored_answer = answer.clone();
+    // who is under a grouped answer, each once (2026-12-06)
+    let subjects = people_under(registry, &mut runner, &ask, req.names, req.scope)?;
     // a scalar the answer lacks but a group's child exposes: per group
     let mut group_columns = group_scalars(
         registry,
@@ -883,7 +938,10 @@ fn run_at(registry: &mut Registry, req: Request<'_>, depth: usize) -> Result<Out
             provenance: provenance.clone(),
             page_rows: req.page_rows,
         };
-        let h = handle::save(store, &spec, &stored_answer)?;
+        let mut h = handle::save(store, &spec, &stored_answer)?;
+        if let Some(subjects) = &subjects {
+            handle::set_subjects(store, &mut h, subjects)?;
+        }
         Ok((h, Vec::new()))
     })();
     let (h, mut kept) = match saved {
@@ -966,6 +1024,7 @@ fn run_at(registry: &mut Registry, req: Request<'_>, depth: usize) -> Result<Out
         measured,
         identifiers,
         inlined,
+        subjects,
     })
 }
 

@@ -137,6 +137,11 @@ pub struct Handle {
     pub withdrawn_why: Option<String>,
     /// Wave 4c §5.5: who acted for the principal that ran it.
     pub actor: Value,
+    /// 2026-12-06: who is under a grouped answer, each once
+    /// ([`crate::run::Subjects`]); absent on any other answer and on a
+    /// handle from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<crate::run::Subjects>,
 }
 
 impl Handle {
@@ -223,7 +228,7 @@ pub struct Spec<'a> {
     pub page_rows: usize,
 }
 
-const COLUMNS: [&str; 26] = [
+const COLUMNS: [&str; 27] = [
     "id",
     "name",
     "grain",
@@ -250,6 +255,7 @@ const COLUMNS: [&str; 26] = [
     "withdrawn_by",
     "withdrawn_why",
     "actor",
+    "subjects",
 ];
 
 fn json_of(r: &Row, i: usize) -> Result<Value, HandleError> {
@@ -303,7 +309,30 @@ fn handle_of(r: &Row) -> Result<Handle, HandleError> {
         withdrawn_by: opt(23)?,
         withdrawn_why: opt(24)?,
         actor: json_of(r, 25)?,
+        subjects: match json_of(r, 26)? {
+            Value::Null => None,
+            v => serde_json::from_value(v).ok(),
+        },
     })
+}
+
+/// Keep with a handle who is under its grouped answer (2026-12-06), in the
+/// transaction that saved it.
+pub fn set_subjects(
+    store: &mut Store,
+    h: &mut Handle,
+    subjects: &crate::run::Subjects,
+) -> Result<(), HandleError> {
+    let doc = serde_json::to_string(subjects)
+        .map_err(|e| HandleError::Message(format!("the subjects do not serialise: {e}")))?;
+    store.update_by_id(
+        table("handle"),
+        &[("subjects", Param::from(doc))],
+        "id",
+        h.id,
+    )?;
+    h.subjects = Some(*subjects);
+    Ok(())
 }
 
 /// A cell as JSON, the same on both backends: a double at nine decimals,

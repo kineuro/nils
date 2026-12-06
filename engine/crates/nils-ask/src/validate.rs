@@ -462,6 +462,12 @@ pub trait Names {
     fn datasets(&self) -> Vec<Dataset> {
         Vec::new()
     }
+    /// The ID types an answer may name (2026-12-06), by name: the subject
+    /// field `id_types` lists a subject's among these alone, never a type
+    /// whose values the registry never keeps. A fixture knows none.
+    fn id_types(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The principal's scope, as the catalog's policy sees it.
@@ -520,6 +526,11 @@ pub enum Code {
     /// with this one clause left out, so this clause and the clause the set
     /// came to nothing at hold together on no stack.
     EmptiedBy,
+    /// A diagnosis's warning (2026-12-06): a group or a count reaches its
+    /// people through a stack set whose clause on an axis was added by
+    /// default, and that clause left out people whose only stacks are of
+    /// other kinds.
+    PeopleDroppedByDefault,
 }
 
 impl Code {
@@ -550,6 +561,7 @@ impl Code {
             Code::SequenceInherited => "sequence_inherited",
             Code::NarrowValue => "narrow_value",
             Code::EmptiedBy => "emptied_by",
+            Code::PeopleDroppedByDefault => "people_dropped_by_default",
         }
     }
 
@@ -565,6 +577,7 @@ impl Code {
                 | Code::SequenceInherited
                 | Code::NarrowValue
                 | Code::EmptiedBy
+                | Code::PeopleDroppedByDefault
         )
     }
 }
@@ -576,6 +589,10 @@ pub struct Issue {
     pub message: String,
     /// What would settle it: a call, a move, a name to change.
     pub next: String,
+    /// The people a warning counts as dropped (`people_dropped_by_default`);
+    /// absent on every other issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<i64>,
 }
 
 impl std::fmt::Display for Issue {
@@ -653,6 +670,10 @@ pub struct Validated {
     /// ([`Validated::counting_rows`]): the count of a group set then counts
     /// no subjects, and answers null for them.
     pub rows_only: bool,
+    /// A count of a group set made for the people under a grouped answer
+    /// ([`Validated::counting_people`]): beside the groups and their
+    /// distinct subjects, the sum over the groups of each one's own.
+    pub people: bool,
 }
 
 /// Record 55 K7, small counts at plain (the ruling of 2026-10-12): how the
@@ -690,6 +711,16 @@ impl Validated {
     /// What is held back is held as it would be.
     pub fn counting_rows(mut self) -> Validated {
         self.rows_only = true;
+        self
+    }
+
+    /// The same validation for the count of a group set that says who is
+    /// under a grouped answer (2026-12-06): the distinct subjects of all
+    /// its groups, and beside them `in_groups`, each group's distinct
+    /// subjects summed, so a subject under two groups is seen to be. What
+    /// is held back is held as the count would be.
+    pub fn counting_people(mut self) -> Validated {
+        self.people = true;
         self
     }
 }
@@ -956,6 +987,7 @@ fn issue(
         path: path.into(),
         message: message.into(),
         next: next.into(),
+        dropped: None,
     }
 }
 
@@ -1841,6 +1873,31 @@ fn level_prefix(grain: Grain, first: &str) -> bool {
     ancestors.contains(&first)
 }
 
+/// The values a field of how a person is held may take, where the path
+/// reads one, and what they are, for a refusal: `data_tier`'s three tiers,
+/// `joined_through`'s datasets and `by_hand`, and the ID types an answer
+/// may name (none checked where the catalog knows none).
+fn people_values(path: &str, names: &dyn Names) -> Option<(Vec<String>, &'static str)> {
+    use crate::compile::{BY_HAND, DATA_TIER, ID_TYPES, JOINED_THROUGH, TIERS};
+    let field = path.strip_prefix("subject.").unwrap_or(path);
+    match field {
+        DATA_TIER => Some((
+            TIERS.iter().map(|t| t.to_string()).collect(),
+            "a tier of what the registry holds of a person",
+        )),
+        JOINED_THROUGH => {
+            let mut known: Vec<String> = names.datasets().into_iter().map(|d| d.name).collect();
+            known.push(BY_HAND.to_string());
+            Some((known, "a dataset a member joined through, nor by_hand"))
+        }
+        ID_TYPES => {
+            let known = names.id_types();
+            (!known.is_empty()).then_some((known, "an ID type an answer may name"))
+        }
+        _ => None,
+    }
+}
+
 /// What a subject set says of `cohort.id` (rule 4, C40).
 enum CohortEdge {
     /// The set names a cohort set in its own `of`, or it is an intersect
@@ -1999,6 +2056,33 @@ fn resolve_field(
             names,
             depth + 1,
         );
+    }
+    // a membership's own fields (2026-12-06): how the member joined, read
+    // off the membership row, so carried as `cohort.id` is, by a subject
+    // set that names a cohort set in its own `of`
+    use crate::compile::{JOINED_REASON, JOINED_THROUGH};
+    let membership = matches!(path, JOINED_THROUGH | JOINED_REASON)
+        || (level_prefix(grain, first) && matches!(rest, Some(JOINED_THROUGH | JOINED_REASON)));
+    if membership {
+        let field = rest.unwrap_or(path);
+        let drawn = set.algebra.is_none()
+            && set
+                .of
+                .as_ref()
+                .and_then(|of| ask.sets.get(of))
+                .is_some_and(|of| of.grain == Grain::Cohort);
+        if grain != Grain::Subject || rest.is_some() || !drawn {
+            return Err(format!(
+                "{field} is how a member joined its cohort, carried by a subject set drawn of a cohort set \
+                 (of: <a set of grain cohort>), and {set_name} is not one: read {field} there, or bind it \
+                 there (bind: {{joined: [\"field\", {{}}, \"{field}\"]}}) and read the binding"
+            ));
+        }
+        return Ok(Some(names.field("subject", field).unwrap_or(FieldInfo {
+            class: Class::Technical,
+            dated: false,
+            federated: false,
+        })));
     }
     // a carried level: subject.birth_date, study.id, cohort.id
     if let Some(rest) = rest
@@ -2206,6 +2290,37 @@ fn check_clause(
                         path,
                         format!("{v} is not a dataset of this registry; {listed}"),
                         "GET /api/ask/catalog for the datasets",
+                    ));
+                }
+            }
+        }
+    }
+    // 2026-12-06: a person's tier, the dataset a member joined through and
+    // an ID type named by their literal are ones the registry knows, so a
+    // misspelt one is refused rather than answered with nothing
+    for cl in &all {
+        if matches!(cl.op.as_str(), "=" | "<>" | "in" | "not_in" | "has")
+            && let (Some(Arg::Clause(l)), Some(r)) = (cl.args.first(), cl.args.get(1))
+            && l.op == "field"
+            && let Some(p) = l.ref_name()
+            && let Some((known, what)) = people_values(p, names)
+            && matches!(
+                resolve_field(p, set, set_name, ask, so_far, exposed, names, 0),
+                Ok(Some(_))
+            )
+        {
+            let literals: Vec<&str> = match r {
+                Arg::Text(t) => vec![t.as_str()],
+                Arg::List(items) => items.iter().filter_map(Arg::as_text).collect(),
+                _ => Vec::new(),
+            };
+            for v in literals {
+                if !known.iter().any(|k| k == v) {
+                    issues.push(issue(
+                        Code::UnknownValue,
+                        path,
+                        format!("{v} is not {what}; they are {}", known.join(", ")),
+                        "GET /api/ask/catalog for the values",
                     ));
                 }
             }

@@ -429,14 +429,25 @@ fn the_catalog_lists_the_family_field_with_its_values() {
             "{}",
             l.name
         );
-        // no other field lists values
-        let others = l
+        // no other field lists values but the subject's tier and ID types
+        // (2026-12-06), whose values are the engine's own too
+        let listed: Vec<String> = l
             .catalog
             .fields
             .values()
             .filter(|f| !f.values.is_empty())
-            .count();
-        assert_eq!(others, 1, "{}", l.name);
+            .map(|f| format!("{}.{}", f.level, f.path))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "stack.acquisition_family",
+                "subject.data_tier",
+                "subject.id_types"
+            ],
+            "{}",
+            l.name
+        );
     }
 }
 
