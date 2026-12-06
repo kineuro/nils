@@ -49,3 +49,16 @@ values:
   Encrypted:
     detection:
       exclusive: is_encrypted
+
+  # MRI pack 1.6.0, the ruling of 2026-12-06: a re-saved original, which
+  # rules/resaved.yml adds beside whatever the file says above, and a copy
+  # of an image its session already holds, which the session pass
+  # (passes/session_resaved_copy.yml) adds to it. Neither says what the
+  # image is: an export wrote it again, and that is what the disposition
+  # reads to count it, once (rules/disposition.yml).
+  Resaved:
+    terms: ['re-saved original', 'resaved']
+    description: 'An original image an export tool wrote again with ImageType ORIGINAL\SECONDARY and no PRIMARY, keeping the scanner''s own tokens, its MR SOP class and its timing. It is filed as the same image written PRIMARY would be (an acquisition, or scanner_derived for a map such as an ADC), not as a reformat. Ask for it to find these images or to leave them out; with Duplicate it is a second copy, filed as a reformat.'
+  Duplicate:
+    terms: ['re-saved copy', 'second copy']
+    description: 'A re-saved original whose session also holds the PRIMARY image of the same series (the same series description and sequence name, and the same series number or frame of reference): a second copy of an image already held. Filed as a reformat, so the image is counted once; it always comes with Resaved.'

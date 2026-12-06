@@ -2,6 +2,22 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [pack-mri-v1.6.0] - 2026-12-06
+
+The MRI pack 1.6.0: an original image that an export wrote again as `ORIGINAL\SECONDARY` is counted as the acquisition or scanner-derived image it is, and marked so that a question can find it or leave it out; where its session also holds the image the scanner wrote PRIMARY, it is a copy and is not counted twice. It works with the engines 1.5.3 did (`engine: ">=1.0.0-beta.26, <2.0.0"`).
+
+After the update, a sort writes the new marks and dispositions; until it runs, a re-saved original keeps the disposition `reformat` an earlier sort gave it.
+
+### Added
+
+- The quality values `Resaved` and `Duplicate`, each with a description. Neither is spelled in a BIDS name: a re-saved original is named as the image written `PRIMARY` would be. `Resaved` marks an original image an export wrote again: ImageType value 1 is `ORIGINAL` and value 2 `SECONDARY`, `PRIMARY` is nowhere in it, no reformat mark the pack knows is on it (the image type's reformat, projection, thick-slab average, processed, stitched and screen capture tokens, and every word and flag the pack reads a reformat or a projection from), it is written as MR or Enhanced MR Image Storage, and it has a repetition or an echo time (`rules/resaved.yml`, the flag `is_resaved`). It is added beside what the file says of itself, at the tier `stated`.
+- A session pass, `session_resaved_copy`: a re-saved original whose session also holds a stack written `PRIMARY` of the same series description and sequence name (two stacks that both name no sequence count as the same), and of the same series number or the same frame of reference, with no reformat token in its image type, is a copy of that image and gains `Duplicate`. Like every session answer it is written at the tier `session`, names the twin in its evidence and is asked about.
+
+### Changed
+
+- A stack tagged `SECONDARY` and never `PRIMARY` is a reformat unless it is a re-saved original (`secondary_reformat`). A re-saved original is decided as the same stack written `PRIMARY` would be: `scanner_derived` where its tokens name a map the scanner computed (an ADC, an exponential ADC, a trace, an FA, and the other maps the pack reads from the image type), whatever value 1 says, and `acquisition` otherwise. Partner sites' exports had written whole acquisitions this way, and a question that counted acquisitions and scanner-derived images left those sites out.
+- A re-saved copy beside its twin (`Duplicate`) is a reformat (`resaved_duplicate`), so the image is counted once, through the stack the scanner wrote. The descriptions of the dispositions `acquisition` and `reformat` say so.
+
 ## [pack-mri-v1.5.3] - 2026-11-29
 
 The MRI pack 1.5.3: the provenance axis says, value by value, what made an image and what it is not, and the family files name each image's provenance, so a question tells what made an image from which acquisition it is part of. No rule changes: no stack is sorted differently.

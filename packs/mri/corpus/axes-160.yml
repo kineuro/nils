@@ -1,0 +1,433 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# MRI pack 1.6.0, the owner's ruling of 2026-12-06: a re-saved original. An
+# export wrote an original acquisition again with ImageType values 1 and 2
+# rewritten to ORIGINAL\SECONDARY and the scanner's tokens kept after them.
+# Written as an MR image with its timing and with no reformat mark, it is
+# marked quality Resaved (rules/resaved.yml) and decided as the same stack
+# written PRIMARY would be: an acquisition, or scanner_derived where its
+# tokens name a map (rules/disposition.yml). Every other stack tagged
+# SECONDARY without PRIMARY stays a reformat. A copy beside the PRIMARY
+# image of its series is the session pass's (passes/session_resaved_copy.yml)
+# and is tested where a session is (engine/crates/nils-pack/tests/session.rs).
+# Every stack here is invented from the pattern; none is a real header.
+
+cases:
+
+  # --- re-saved originals: Philips
+
+  - name: a Philips spin echo re-saved as ORIGINAL SECONDARY is an acquisition
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M_SE\M\SE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      sequence_variant: SK
+      mr_acquisition_type: 2D
+      manufacturer: Philips Medical Systems
+      text_series_description: 'T1W_SE tra'
+      n_slices: 22
+      repetition_time: 520
+      echo_time: 12
+      flip_angle: 90
+    flags:
+      is_resaved: true
+      reformat_marked: false
+      mr_image_object: true
+    axes:
+      quality: Resaved
+      provenance: RawRecon
+      disposition: acquisition
+      convertible: 'yes'
+
+  - name: a Philips gradient echo re-saved as ORIGINAL SECONDARY is an acquisition
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M_FFE\M\FFE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: GR
+      sequence_variant: SP
+      mr_acquisition_type: 2D
+      manufacturer: Philips Medical Systems
+      text_series_description: 'T2_FFE tra'
+      n_slices: 22
+      repetition_time: 640
+      echo_time: 18
+      flip_angle: 18
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      disposition: acquisition
+
+  - name: a Philips inversion recovery re-saved as ORIGINAL SECONDARY is an acquisition
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M_IR\M\IR'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: 'SE\IR'
+      sequence_variant: SK
+      mr_acquisition_type: 2D
+      manufacturer: Philips Medical Systems
+      text_series_description: 'FLAIR tra'
+      n_slices: 24
+      repetition_time: 11000
+      echo_time: 125
+      inversion_time: 2800
+      flip_angle: 90
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      disposition: acquisition
+
+  - name: a Philips ADC map re-saved as ORIGINAL SECONDARY is scanner derived by its tokens
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\ADC_UNSPECIFIED\ADC\UNSPECIFIED'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      sequence_variant: SK
+      mr_acquisition_type: 2D
+      manufacturer: Philips Medical Systems
+      text_series_description: 'dADC DWI tra'
+      n_slices: 24
+      repetition_time: 3200
+      echo_time: 84
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      construct: ADC
+      disposition: scanner_derived
+      convertible: 'yes'
+
+  - name: a Philips exponential ADC re-saved as ORIGINAL SECONDARY is scanner derived by its tokens
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\EADC_UNSPECIFIED\EADC\UNSPECIFIED'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      sequence_variant: SK
+      mr_acquisition_type: 2D
+      manufacturer: Philips Medical Systems
+      text_series_description: 'eADC DWI tra'
+      n_slices: 24
+      repetition_time: 3200
+      echo_time: 84
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      construct: eADC
+      disposition: scanner_derived
+
+  - name: an enhanced MR image re-saved as ORIGINAL SECONDARY is an acquisition
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\T1\NONE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4.1'
+      mr_acquisition_type: 3D
+      manufacturer: Philips Medical Systems
+      text_series_description: '3D T1 TFE sag'
+      n_instances: 1
+      n_slices: 170
+      repetition_time: 8.2
+      echo_time: 3.8
+      flip_angle: 8
+    flags:
+      is_resaved: true
+      mr_image_object: true
+    axes:
+      quality: Resaved
+      disposition: acquisition
+
+  # --- re-saved originals: Siemens
+
+  - name: a Siemens MPRAGE re-saved as ORIGINAL SECONDARY keeps its timing and is an acquisition
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M\NORM\DIS2D'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: 'GR\IR'
+      sequence_variant: 'SK\SP\MP'
+      mr_acquisition_type: 3D
+      manufacturer: SIEMENS
+      text_sequence_name: '*tfl3d1_16ns'
+      text_series_description: 't1_mprage_sag_p2_iso'
+      text_protocol_name: 't1_mprage_sag_p2_iso'
+      n_slices: 176
+      repetition_time: 2300
+      echo_time: 2.3
+      inversion_time: 900
+      flip_angle: 8
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      technique: MPRAGE
+      provenance: RawRecon
+      disposition: acquisition
+
+  - name: a Siemens trace re-saved as ORIGINAL SECONDARY is scanner derived by its token
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\DIFFUSION\TRACEW\ND\NORM'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: EP
+      sequence_variant: 'SK\SP'
+      mr_acquisition_type: 2D
+      manufacturer: SIEMENS
+      text_sequence_name: '*ep_b1000t'
+      text_series_description: 'ep2d_diff_tra_TRACEW'
+      diffusion_b_value: '1000'
+      n_slices: 25
+      repetition_time: 4500
+      echo_time: 70
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      disposition: scanner_derived
+
+  - name: a Siemens FA map re-saved as ORIGINAL SECONDARY is scanner derived by its token
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\DIFFUSION\FA\ND\NORM'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: EP
+      sequence_variant: 'SK\SP'
+      mr_acquisition_type: 2D
+      manufacturer: SIEMENS
+      text_sequence_name: '*ep_b0_1000'
+      text_series_description: 'ep2d_diff_mddw_20_FA'
+      n_slices: 50
+      repetition_time: 7800
+      echo_time: 90
+    flags:
+      is_resaved: true
+    axes:
+      quality: Resaved
+      disposition: scanner_derived
+
+  - name: a re-saved original keeps what the file says of itself beside Resaved
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M\ND\DISTORTED'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      sequence_variant: SK
+      mr_acquisition_type: 2D
+      manufacturer: SIEMENS
+      text_sequence_name: '*tse2d1_15'
+      text_series_description: 't2_tse_tra'
+      n_slices: 25
+      repetition_time: 5000
+      echo_time: 98
+    flags:
+      is_resaved: true
+    axes:
+      quality: 'Distorted,Resaved'
+      disposition: acquisition
+
+  # --- the negatives: tagged SECONDARY without PRIMARY and still a reformat
+
+  - name: guard, a workstation reformat written DERIVED SECONDARY MPR stays a reformat
+    stack:
+      image_type: 'DERIVED\SECONDARY\MPR'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: GR
+      sequence_variant: 'SK\SP\MP'
+      mr_acquisition_type: 3D
+      manufacturer: SIEMENS
+      text_series_description: 't1_mprage_cor'
+      n_slices: 160
+      repetition_time: 2300
+      echo_time: 2.3
+    flags:
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, an original written DERIVED SECONDARY is no re-saved original
+    stack:
+      image_type: 'DERIVED\SECONDARY\M_SE\M\SE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      sequence_variant: SK
+      mr_acquisition_type: 2D
+      manufacturer: Philips Medical Systems
+      text_series_description: 'T1W_SE tra'
+      n_slices: 22
+      repetition_time: 520
+      echo_time: 12
+    flags:
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, ORIGINAL SECONDARY with an MPR token stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\MPR'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: GR
+      mr_acquisition_type: 3D
+      manufacturer: SIEMENS
+      text_series_description: 't1 cor'
+      n_slices: 160
+      repetition_time: 2300
+      echo_time: 2.3
+    flags:
+      reformat_marked: true
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, ORIGINAL SECONDARY with a MIP token stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M\MIP'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: GR
+      sequence_variant: SP
+      mr_acquisition_type: 3D
+      manufacturer: SIEMENS
+      text_sequence_name: '*fl3d1r'
+      text_series_description: 'tof_3d_multi-slab_MIP_tra'
+      n_slices: 1
+      repetition_time: 22
+      echo_time: 3.6
+    flags:
+      reformat_marked: true
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, a re-saved stack named a reformat is no re-saved original
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M\NORM\DIS2D'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: 'GR\IR'
+      sequence_variant: 'SK\SP\MP'
+      mr_acquisition_type: 3D
+      manufacturer: SIEMENS
+      text_sequence_name: '*tfl3d1_16ns'
+      text_series_description: 't1 multiplanar reformat cor'
+      n_slices: 160
+      repetition_time: 2300
+      echo_time: 2.3
+      inversion_time: 900
+    axes:
+      construct: MPR
+      quality: ''
+      disposition: reformat
+
+  - name: guard, a PACS thick-slab average written ORIGINAL SECONDARY stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\AXIAL\AVERAGE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      mr_acquisition_type: 3D
+      text_series_description: 'T2 ax 3mm'
+      n_slices: 50
+      repetition_time: 3200
+      echo_time: 400
+    flags:
+      reformat_marked: true
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, a processed image written ORIGINAL SECONDARY stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\PROCESSED'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: GR
+      mr_acquisition_type: 3D
+      text_series_description: 'T1 3D processed'
+      n_slices: 160
+      repetition_time: 8.2
+      echo_time: 3.8
+    flags:
+      reformat_marked: true
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, a Siemens screen save written ORIGINAL SECONDARY is ruled out as before
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\SCREEN SAVE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      manufacturer: SIEMENS
+      text_series_description: 'screen save'
+      n_slices: 1
+      repetition_time: 2300
+      echo_time: 2.3
+    flags:
+      reformat_marked: true
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: excluded
+
+  - name: guard, a Secondary Capture of an MR image stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M\NORM\DIS2D'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.7'
+      scanning_sequence: 'GR\IR'
+      sequence_variant: 'SK\SP\MP'
+      mr_acquisition_type: 3D
+      manufacturer: SIEMENS
+      text_sequence_name: '*tfl3d1_16ns'
+      text_series_description: 't1_mprage_sag_p2_iso'
+      n_slices: 176
+      repetition_time: 2300
+      echo_time: 2.3
+      inversion_time: 900
+    flags:
+      mr_image_object: false
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, a SECONDARY stack with no timing stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M_SE\M\SE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      manufacturer: Philips Medical Systems
+      text_series_description: 'T1W_SE tra'
+      n_slices: 22
+    flags:
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, a SECONDARY stack with no SOP class read stays a reformat
+    stack:
+      image_type: 'ORIGINAL\SECONDARY\M_SE\M\SE'
+      scanning_sequence: SE
+      manufacturer: Philips Medical Systems
+      text_series_description: 'T1W_SE tra'
+      n_slices: 22
+      repetition_time: 520
+      echo_time: 12
+    flags:
+      mr_image_object: false
+      is_resaved: false
+    axes:
+      quality: ''
+      disposition: reformat
+
+  - name: guard, an original written PRIMARY is no re-saved original
+    stack:
+      image_type: 'ORIGINAL\PRIMARY\M_SE\M\SE'
+      sop_class_uid: '1.2.840.10008.5.1.4.1.1.4'
+      scanning_sequence: SE
+      manufacturer: Philips Medical Systems
+      text_series_description: 'T1W_SE tra'
+      n_slices: 22
+      repetition_time: 520
+      echo_time: 12
+    flags:
+      is_resaved: false
+      resaved_twin: true
+    axes:
+      quality: ''
+      disposition: acquisition
