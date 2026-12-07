@@ -579,8 +579,8 @@ fn a_blind_reader_sees_the_file_and_answers_what_needs_a_person() {
     // provenance and construct are not answered yet: what reads them waits
     assert_eq!(live["derived"]["directory_type"], "cant_tell", "{live}");
     assert_eq!(live["derived"]["role"], "cant_tell", "{live}");
-    // quality is read from ImageType alone
-    assert_eq!(live["derived"]["quality"], json!([]), "{live}");
+    // and so does quality: the re-saved mark (MRI pack 1.6.0) reads both
+    assert_eq!(live["derived"]["quality"], "cant_tell", "{live}");
     let whole = server.ok(
         "POST",
         &format!("/api/campaigns/read-anna/items/{item}/derive"),
@@ -588,6 +588,7 @@ fn a_blind_reader_sees_the_file_and_answers_what_needs_a_person() {
         &anna,
     );
     let d = &whole["derived"];
+    assert_eq!(d["quality"], json!([]), "{whole}");
     assert_eq!(d["directory_type"], "anat", "{whole}");
     assert_eq!(d["disposition"], "acquisition", "{whole}");
     assert_eq!(d["convertible"], "yes", "{whole}");
