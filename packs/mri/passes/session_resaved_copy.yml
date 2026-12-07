@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# MRI pack 1.6.0, the owner's ruling of 2026-12-06: a re-saved original whose
+# session also holds the PRIMARY image of the same series is a copy of an
+# image the registry already holds, and is not counted twice. An export
+# wrote the series again as ORIGINAL\SECONDARY (rules/resaved.yml) beside
+# the series the scanner wrote PRIMARY, which the registry holds as well.
+#
+# The same series is the same series description and the same sequence
+# name, and either the same series number or the same frame of reference: an
+# export that kept the series number may have given the copy a frame of
+# reference of its own, and one that numbered the series again kept the
+# frame. Philips writes no sequence name on a classic MR image, so two
+# stacks that both write none are of the same sequence. The twin is written
+# PRIMARY with no token of a reformat in its image type, so the image a copy
+# holds is counted through the twin. The copy may sit in the series of its
+# twin, where an export kept the series' UID, so its own series counts.
+#
+# What it writes is the quality `Duplicate` beside `Resaved`, which the
+# disposition reads to file the stack as a reformat (rules/disposition.yml).
+# A session pass decides what a stack is and the disposition what to do
+# with it: a pass may not write the disposition, which is decided after the
+# passes from what they decided. Resaved is stated at 0.8 by
+# rules/resaved.yml, so this pass may refine it; where the file also says
+# Distorted, InputUnavailable or Encrypted the quality was decided from the
+# header and the pass holds back.
+#
+# The same engine guards as `session.yml`: a sibling is seen by its header
+# alone, a value the header decided is never replaced, and every value
+# written has tier `session` and is asked about.
+
+pass: session_resaved_copy
+kind: session_context
+phase: after
+
+target:
+  when:
+    all:
+      - {axis: quality, is: Resaved}
+      - {not: {axis: quality, is: Duplicate}}
+
+session:
+  sibling_fields:
+    - image_type
+    - text_series_description
+    - text_sequence_name
+    - series_number
+  replaces_at_most: 0.8
+
+rules:
+  - rule: a_primary_twin_of_its_series_number
+    when: sequence_named
+    sibling:
+      same: [text_series_description, text_sequence_name]
+      series_number: {within: 0}
+      own_series: true
+      when: resaved_twin
+    require: some
+    set:
+      quality: [Duplicate, Resaved]
+    confidence: 0.8
+    why: 'the session holds the PRIMARY image of the same series description, sequence name and series number: this re-saved original is a copy of it and is not counted twice'
+    sources:
+      - 'the owner''s ruling of 2026-12-06: a re-saved copy beside the PRIMARY original of the same series stays a reformat'
+
+  - rule: a_primary_twin_of_its_frame
+    when: sequence_named
+    sibling:
+      same: [text_series_description, text_sequence_name]
+      same_frame_of_reference: true
+      own_series: true
+      when: resaved_twin
+    require: some
+    set:
+      quality: [Duplicate, Resaved]
+    confidence: 0.8
+    why: 'the session holds the PRIMARY image of the same series description and sequence name in the same frame of reference: this re-saved original is a copy of it and is not counted twice'
+    sources:
+      - 'the owner''s ruling of 2026-12-06: a re-saved copy beside the PRIMARY original of the same series stays a reformat'
+
+  - rule: a_primary_twin_of_its_series_number_no_sequence_name
+    when: {not: sequence_named}
+    sibling:
+      same: [text_series_description]
+      series_number: {within: 0}
+      own_series: true
+      when: {all: [resaved_twin, {not: sequence_named}]}
+    require: some
+    set:
+      quality: [Duplicate, Resaved]
+    confidence: 0.8
+    why: 'the session holds the PRIMARY image of the same series description and series number, neither naming a sequence: this re-saved original is a copy of it and is not counted twice'
+    sources:
+      - 'the owner''s ruling of 2026-12-06: a re-saved copy beside the PRIMARY original of the same series stays a reformat'
+
+  - rule: a_primary_twin_of_its_frame_no_sequence_name
+    when: {not: sequence_named}
+    sibling:
+      same: [text_series_description]
+      same_frame_of_reference: true
+      own_series: true
+      when: {all: [resaved_twin, {not: sequence_named}]}
+    require: some
+    set:
+      quality: [Duplicate, Resaved]
+    confidence: 0.8
+    why: 'the session holds the PRIMARY image of the same series description in the same frame of reference, neither naming a sequence: this re-saved original is a copy of it and is not counted twice'
+    sources:
+      - 'the owner''s ruling of 2026-12-06: a re-saved copy beside the PRIMARY original of the same series stays a reformat'
+
+emit:
+  review_item_below: 0.70

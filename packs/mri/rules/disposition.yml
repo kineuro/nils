@@ -26,6 +26,8 @@ order:
   - display_composite
   - scout
   - calibration
+  # MRI pack 1.6.0: a re-saved copy before the rule it is an exception to.
+  - resaved_duplicate
   - secondary_reformat
   - symri_working_scan
   - symri_product
@@ -129,6 +131,17 @@ rules:
       - {when: {axis: provenance, is: Calibration}, cite: Calibration, source: provenance}
     set: {disposition: working_scan, convertible: 'no'}
 
+  # MRI pack 1.6.0, the owner's ruling of 2026-12-06: a re-saved original
+  # whose session also holds the PRIMARY image of the same series is a copy
+  # of an image the registry already holds (quality `Duplicate`, which the
+  # session pass writes: passes/session_resaved_copy.yml). It stays a
+  # reformat, as every stack tagged SECONDARY without PRIMARY was, so the
+  # image is counted once, through its twin.
+  resaved_duplicate:
+    clauses:
+      - {when: {axis: quality, is: Duplicate}, cite: 'a re-saved copy of a PRIMARY image its session holds', source: quality}
+    set: {disposition: reformat, convertible: 'yes'}
+
   # MRI pack 0.12.0, Nima's ruling (2026-09-28): "we can call them reformat
   # to know we should skip them". A stack tagged SECONDARY and never PRIMARY
   # was made on a workstation from images already acquired. The class phase
@@ -140,9 +153,24 @@ rules:
   # it under `derivatives/`, never in the raw tree a pipeline reads, and no
   # role takes a stack whose disposition is not `acquisition`
   # (rules/role.yml).
+  #
+  # MRI pack 1.6.0, the owner's ruling of 2026-12-06: never a re-saved
+  # original (quality `Resaved`, rules/resaved.yml). An export that wrote a
+  # whole original acquisition again as ORIGINAL\SECONDARY, keeping the
+  # scanner's tokens, its MR SOP class and its timing, made no image from
+  # other images. Such a stack goes on to the rules below and is decided as
+  # the same stack written PRIMARY would be: scanner_derived where its tokens
+  # name a map the scanner computed (an ADC, an eADC, a trace, an FA by its
+  # construct; a subtraction by its token), a working scan, a reformat by
+  # its construct, and an acquisition otherwise. A map is told there by its
+  # tokens, never by value 1, since the export may have rewritten that too.
+  # Every other stack tagged SECONDARY and never PRIMARY is a reformat as
+  # before.
   secondary_reformat:
     clauses:
-      - {when: {all: [is_secondary, {not: is_primary}]}, cite: 'secondary without primary', source: image_type}
+      - when: {all: [is_secondary, {not: is_primary}, {not: {axis: quality, is: Resaved}}]}
+        cite: 'secondary without primary'
+        source: image_type
     set: {disposition: reformat, convertible: 'yes'}
 
   # §7.1, the case that proves the concept is needed. A SyMRI series that

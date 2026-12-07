@@ -190,3 +190,139 @@ fn a_replay_names_the_constraints_its_answer_breaks() {
     assert_eq!(r["values"]["technique"], "TSE", "{r}");
     assert_eq!(r["broken"], json!([]), "{r}");
 }
+
+/// MRI pack 1.6.0, the owner's ruling of 2026-12-06: a Siemens MPRAGE an
+/// export wrote again as `ORIGINAL\SECONDARY`, and its session.
+fn resaved(session: Vec<Value>) -> Value {
+    let mut list = vec![json!({"this_stack": true})];
+    list.extend(session);
+    json!({
+        "stack": 41,
+        "header": {
+            "texts": {"series_description": "t1_mprage_sag_p2_iso", "sequence_name": "*tfl3d1_16ns"},
+            "sequence": {"image_type": "ORIGINAL\\SECONDARY\\M\\NORM\\DIS2D", "scanning_sequence": "GR\\IR",
+                         "sequence_variant": "SK\\SP\\MP", "mr_acquisition_type": "3D",
+                         "sop_class_uid": "1.2.840.10008.5.1.4.1.1.4"},
+            "physics": {"manufacturer": "SIEMENS", "repetition_time": 2300, "echo_time": 2.3,
+                        "inversion_time": 900, "flip_angle": 8},
+            "geometry": {"orientation": "Sagittal", "n_slices": 176, "series_number": 7},
+        },
+        "session": list,
+    })
+}
+
+/// Another stack of the session, as a packet builder writes it.
+fn beside(stack: i64, image_type: &str, description: &str, series: i64, frame: Value) -> Value {
+    json!({
+        "stack": stack, "series_number": series, "description": description,
+        "sequence_name": "*tfl3d1_16ns", "image_type": image_type,
+        "same_series": false, "same_frame_of_reference": frame,
+    })
+}
+
+#[test]
+fn a_resaved_original_is_counted_and_its_copy_is_not() {
+    let pack = mri();
+    const PRIMARY: &str = "ORIGINAL\\PRIMARY\\M\\NORM\\DIS2D";
+    const NAME: &str = "t1_mprage_sag_p2_iso";
+
+    // Alone in its session: the re-saved original is the acquisition.
+    let alone = nils_pack::replay::replay(&pack, &resaved(vec![])).unwrap();
+    assert_eq!(alone["values"]["quality"], "Resaved", "{alone}");
+    assert_eq!(alone["tiers"]["quality"], "stated", "{alone}");
+    assert_eq!(alone["values"]["disposition"], "acquisition", "{alone}");
+    assert_eq!(alone["session"], json!([]), "{alone}");
+
+    // Beside the PRIMARY image of the same series, by its series number or
+    // by its frame of reference: a copy, filed as a reformat.
+    for (why, twin) in [
+        ("series number", beside(42, PRIMARY, NAME, 7, json!(false))),
+        ("frame", beside(42, PRIMARY, NAME, 1007, json!(true))),
+    ] {
+        let r = nils_pack::replay::replay(&pack, &resaved(vec![twin])).unwrap();
+        assert_eq!(r["values"]["quality"], "Duplicate,Resaved", "{why}: {r}");
+        assert_eq!(r["tiers"]["quality"], "session", "{why}: {r}");
+        assert_eq!(r["values"]["disposition"], "reformat", "{why}: {r}");
+        assert_eq!(
+            r["session"][0]["pass"], "session_resaved_copy",
+            "{why}: {r}"
+        );
+        assert_eq!(r["session"][0]["cited"], json!([42]), "{why}: {r}");
+        assert_eq!(r["session"][0]["writes"], json!(["quality"]), "{why}: {r}");
+    }
+
+    // Not a copy: a twin of another name, of another series number and
+    // frame, one the session pass cannot place, an MPR written PRIMARY, and
+    // another re-saved stack.
+    for (why, other) in [
+        (
+            "another name",
+            beside(42, PRIMARY, "t1_mprage_tra", 7, json!(true)),
+        ),
+        (
+            "another series and frame",
+            beside(42, PRIMARY, NAME, 9, json!(false)),
+        ),
+        ("frame unknown", beside(42, PRIMARY, NAME, 9, Value::Null)),
+        (
+            "a reformat",
+            beside(
+                42,
+                "DERIVED\\PRIMARY\\MPR\\NORM\\DIS2D",
+                NAME,
+                7,
+                json!(true),
+            ),
+        ),
+        (
+            "not primary",
+            beside(
+                42,
+                "ORIGINAL\\SECONDARY\\M\\NORM\\DIS2D",
+                NAME,
+                7,
+                json!(true),
+            ),
+        ),
+    ] {
+        let r = nils_pack::replay::replay(&pack, &resaved(vec![other])).unwrap();
+        assert_eq!(r["values"]["quality"], "Resaved", "{why}: {r}");
+        assert_eq!(r["values"]["disposition"], "acquisition", "{why}: {r}");
+    }
+
+    // A Philips image names no sequence: two stacks that both name none are
+    // of the same sequence, and one that names one is not.
+    let philips = |sequence: Option<&str>| {
+        let mut texts = json!({"series_description": "T1W_SE tra"});
+        if let Some(s) = sequence {
+            texts["sequence_name"] = json!(s);
+        }
+        json!({
+            "stack": 51,
+            "header": {
+                "texts": texts,
+                "sequence": {"image_type": "ORIGINAL\\SECONDARY\\M_SE\\M\\SE", "scanning_sequence": "SE",
+                             "mr_acquisition_type": "2D", "sop_class_uid": "1.2.840.10008.5.1.4.1.1.4"},
+                "physics": {"manufacturer": "Philips Medical Systems", "repetition_time": 520,
+                            "echo_time": 12},
+                "geometry": {"n_slices": 22, "series_number": 301},
+            },
+            "session": [
+                {"this_stack": true},
+                {"stack": 52, "series_number": 301, "description": "T1W_SE tra",
+                 "image_type": "ORIGINAL\\PRIMARY\\M_SE\\M\\SE", "same_series": false,
+                 "same_frame_of_reference": false},
+            ],
+        })
+    };
+    let copy = nils_pack::replay::replay(&pack, &philips(None)).unwrap();
+    assert_eq!(copy["values"]["quality"], "Duplicate,Resaved", "{copy}");
+    assert_eq!(copy["values"]["disposition"], "reformat", "{copy}");
+    assert_eq!(
+        copy["session"][0]["rule"], "a_primary_twin_of_its_series_number_no_sequence_name",
+        "{copy}"
+    );
+    let named = nils_pack::replay::replay(&pack, &philips(Some("T1SE"))).unwrap();
+    assert_eq!(named["values"]["quality"], "Resaved", "{named}");
+    assert_eq!(named["values"]["disposition"], "acquisition", "{named}");
+}

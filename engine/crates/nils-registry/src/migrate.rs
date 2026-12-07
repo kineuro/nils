@@ -11,7 +11,7 @@ use crate::schema::{self, ID_TYPES, Table, linkage_tables, registry_tables};
 use crate::store::{Error, Param, Store};
 
 /// The version this binary writes.
-pub const SCHEMA_VERSION: i64 = 120;
+pub const SCHEMA_VERSION: i64 = 121;
 
 /// Which of the two stores a migration runs against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -534,7 +534,31 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 120,
         apply: a_stack_s_acquisition_family_is_kept,
     },
+    Migration {
+        version: 121,
+        apply: a_subject_s_id_types_are_kept_beside_it,
+    },
 ];
+
+/// Schema 121 (2026-12-06): the ID types each subject holds an ID of are
+/// kept in the registry (`subject_id_type`), by name, so a question can
+/// count a person by the kinds of ID the registry holds of them
+/// (`id_types`) without reaching the linkage store, which lives on a
+/// connection, and on SQLite in a file, of its own. The table is added
+/// empty and whoever may read the subjects may read it; it is filled from
+/// the linkage store at the next open of the registry, which this
+/// migration cannot reach (`crate::subject_types::backfill`). A handle
+/// gains `subjects`: the people under a grouped answer, each once, beside
+/// the sum of each group's own.
+fn a_subject_s_id_types_are_kept_beside_it(store: &mut Store, kind: Kind) -> Result<(), Error> {
+    if kind != Kind::Registry {
+        return Ok(());
+    }
+    add_tables(store, kind, &["subject_id_type"])?;
+    add_columns(store, "handle", &["subjects"])?;
+    let readers = readers_of(store, "subject")?;
+    grant_read(store, "subject_id_type", &readers)
+}
 
 /// The acquisition family of each stack is kept in a table of its own
 /// (`stack_family`), which a question reads as the stack field

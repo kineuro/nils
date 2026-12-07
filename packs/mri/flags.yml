@@ -4679,3 +4679,96 @@ flags:
       - {parser: image_type, any_token: [VELOCITY, VEL, VELOCITY_MAP]}
       - {all: [siemens_velocity_encoded, has_phase]}
       - sequence_name.is_pc
+
+  # === 30. MRI pack 1.6.0: a re-saved original (the ruling of 2026-12-06) ===
+  #
+  # Partner sites' export tools wrote whole original acquisitions again
+  # with ImageType values 1 and 2 rewritten to ORIGINAL\SECONDARY, the
+  # scanner's own tokens kept after them: Philips `ORIGINAL\SECONDARY\M_SE\M\SE`
+  # and `...\M_FFE\M\FFE`, an ADC map `ORIGINAL\SECONDARY\ADC_UNSPECIFIED\ADC\
+  # UNSPECIFIED`, an enhanced MR `ORIGINAL\SECONDARY\T1\NONE`, Siemens
+  # `ORIGINAL\SECONDARY\M\NORM\DIS2D` on an MPRAGE with its TR, TE and TI.
+  # `secondary_reformat` filed every one of them as a reformat, so a question
+  # that counts acquisitions and scanner-derived images lost the sites whole.
+  # The rules read these flags in rules/resaved.yml, the disposition in
+  # rules/disposition.yml and the session in passes/session_resaved_copy.yml.
+
+  # The image type's own tokens for a picture made from other images or of a
+  # screen: a reformat (MPR, REFORMATTED, MPR THICK, CPR), a Siemens range
+  # (PARALLEL, RADIAL), a projection (the MIP and minIP spellings, PROJECTION
+  # IMAGE, COLLAPSE, PJN, a standard deviation), a PACS thick-slab average, a
+  # processed or stitched image and a screen capture (SCREEN SAVE and the
+  # others), as parsers.yml and the flags above spell them. Reads the image
+  # type alone, so a session pass may read it of a sibling.
+  reformat_token:
+    any:
+      - image_type.is_mpr
+      - image_type.is_mpr_thick
+      - image_type.layout_cpr
+      - image_type.layout_parallel
+      - image_type.layout_radial
+      - image_type.is_mip
+      - image_type.is_mip_thin
+      - image_type.is_minip
+      - image_type.is_projection
+      - image_type.has_stddev
+      - stddev_time
+      - image_type.has_average
+      - image_type.is_processed
+      - composite_token
+      - image_type.is_screenshot
+
+  # A reformat mark the pack knows: the tokens above, and every flag the
+  # provenance ProjectionDerived and the constructs MPR, MIP and MinIP are
+  # read from (an MPR by its name or its plane, a projection named so, a
+  # stitched composite), with the exceptions the pack makes there: Philips'
+  # isotropic diffusion image and GE's collapse of a 2D phase contrast,
+  # which are written PROJECTION IMAGE or COLLAPSE and are no reformat.
+  reformat_marked:
+    any:
+      - all:
+          - reformat_token
+          - {not: is_diffusion_projection}
+          - {not: ge_pc_2d_collapse}
+      - is_mpr
+      - is_mip
+      - is_minip
+      - projection_extra
+      - composite_not_survey
+
+  # The SOP classes an MR image is written as: MR Image Storage and Enhanced
+  # MR Image Storage. Not a Secondary Capture, which is a picture of an
+  # image, nor spectroscopy.
+  mr_image_object:
+    any:
+      - {text: sop_class_uid, equals: '1.2.840.10008.5.1.4.1.1.4'}
+      - {text: sop_class_uid, equals: '1.2.840.10008.5.1.4.1.1.4.1'}
+
+  # A re-saved original: ImageType value 1 is ORIGINAL and value 2 is
+  # SECONDARY, PRIMARY is nowhere in it, no reformat mark the pack knows is
+  # on it, it is written as an MR image, and it has the timing of an
+  # acquisition (a repetition or an echo time). It is decided as the same
+  # stack written PRIMARY would be (rules/disposition.yml): an acquisition,
+  # or scanner_derived where its tokens name a map the scanner computed,
+  # since an export that rewrote value 2 may have rewritten value 1 as well.
+  is_resaved:
+    all:
+      - {parser: image_type, matches: '^\s*ORIGINAL\s*\\\s*SECONDARY\s*(\\|$)'}
+      - {not: image_type.is_primary}
+      - {not: reformat_marked}
+      - mr_image_object
+      - {any: [{field: repetition_time, gt: 0}, {field: echo_time, gt: 0}]}
+
+  # The stack a re-saved original may be a copy of, seen as a session pass
+  # sees a sibling (its image type alone): written PRIMARY, and no token of
+  # its image type marks it a reformat or a picture, so the image it holds
+  # is counted where the copy is not.
+  resaved_twin:
+    all:
+      - image_type.is_primary
+      - {not: reformat_token}
+
+  # Whether the stack names its sequence. Philips writes none on a classic
+  # MR image, so two stacks of one series both without one are of the same
+  # sequence (passes/session_resaved_copy.yml).
+  sequence_named: {text: text_sequence_name, matches: '\S'}

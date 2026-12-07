@@ -876,6 +876,36 @@ The act vocabulary is widened with the writer: `cohort.create`,
 `selection.save` join `Action`, all judgement changing, so each advances the
 epoch (4a §13.5).
 
+**People, counted once** (1.0.0-beta.28). A subject is one person: it holds
+IDs of several types, is a member of several cohorts and has files in several
+datasets. A cohort says who belongs; a dataset says where files came from,
+never who belongs. Four subject fields and one count make that askable:
+
+- `joined_through`, on a subject set drawn `of` a cohort set: the dataset
+  whose bring-in opened the membership (by the source its batch read), or
+  `by_hand` for a hand edit, a list import or a promotion; `joined_reason`
+  carries a hand edit's reason. A site of a multi-site cohort is read here,
+  never from the subject's `dataset`.
+- `id_types`: the ID types a subject holds an ID of, by name and never a
+  value, only the types an answer may name. It reads as `dataset` does (`=`,
+  `in`, `has`; a group counts a subject under each type). The linkage store
+  lives apart, so the types are kept beside the subjects (`subject_id_type`,
+  schema 121), filled from the linkage store at the first open after the
+  update and kept wherever identities are filed, merged or purged.
+- `data_tier`: `ids_only` (the subject and its IDs), `other_data` (no usable
+  image, but a stack of another kind or a clinical record, demographics
+  included) or `usable_images` (a stack the default clause keeps; the tier
+  compiles that clause, so the two are one rule).
+- A grouped answer whose groups hold subjects carries `subjects` {distinct,
+  in_groups, overlap} beside its rows, so a person under two groups is seen
+  to be. The diagnosis warns `people_dropped_by_default` where a group or a
+  count reaches its people through a stack set whose default clause left
+  some out.
+
+The catalog's cohorts carry `joined`, `tiers` and `shared`, and the catalog
+the registry's people by tier, each dataset's people and the ID types an
+answer may name (section 9).
+
 ### 8.2 Saved asks
 
 A saved ask is a **selection**: a question with a version log, addressed as

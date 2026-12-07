@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# MRI pack 1.6.0, the owner's ruling of 2026-12-06: a re-saved original.
+# Partner sites' export tools wrote whole original acquisitions again with
+# ImageType values 1 and 2 rewritten to ORIGINAL\SECONDARY and the scanner's
+# own tokens kept after them (flags.yml, section 30). The disposition's
+# `secondary_reformat` (the ruling of 2026-09-28) filed each of them as a
+# workstation's reformat, so a question that counts the acquisitions and
+# what the scanner computed left out every image of those sites.
+#
+# This set marks such a stack: the quality `Resaved`, added beside whatever
+# the file says of itself (Distorted, InputUnavailable, Encrypted), so a
+# person or a question can find them or leave them out. The disposition
+# reads the mark and decides the stack as the same stack written PRIMARY
+# would be decided (rules/disposition.yml).
+#
+# The mark is the header's (`is_resaved`) and what the pack decided of the
+# stack: never a stack the provenance reads as made from other images
+# (ProjectionDerived: an MPR, a MIP, a minIP, a stitched composite) or whose
+# construct is one of the reformats and projections the disposition files as
+# a reformat, by a token, a word or a route.
+#
+# Stated, at 0.8, as `rules/ir_reformat.yml` states its reading: what one
+# stack's header says, which the session may refine. Where the session also
+# holds the PRIMARY image of the same series, the stack is a copy of an image
+# already held, and the session pass adds `Duplicate`
+# (passes/session_resaved_copy.yml).
+
+rule_set: resaved
+decides: [quality]
+adds: [quality]
+
+order: [resaved_original]
+
+rules:
+
+  resaved_original:
+    clauses:
+      - when:
+          all:
+            - is_resaved
+            - {not: {axis: provenance, is: ProjectionDerived}}
+            - {not: {axis: construct, is: MPR}}
+            - {not: {axis: construct, is: MIP}}
+            - {not: {axis: construct, is: MinIP}}
+            - {not: {axis: construct, is: StdDevProj}}
+            - {not: {axis: construct, is: StdDevTime}}
+        cite: 'ORIGINAL\SECONDARY with no PRIMARY, an MR image with its timing, and no reformat mark'
+        source: image_type
+    set: {quality: [Resaved]}
+    confidence: 0.8
+    why: 'an original image an export wrote again as ORIGINAL\SECONDARY, keeping the scanner''s tokens, its MR SOP class and its timing: not a reformat (the ruling of 2026-12-06)'

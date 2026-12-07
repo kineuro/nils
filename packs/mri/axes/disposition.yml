@@ -37,13 +37,15 @@ ask_default: [acquisition, scanner_derived]
 
 values:
   # What the scanner acquired and meant you to look at.
-  acquisition: {description: 'An image the scanner acquired and wrote as its own primary output, with nothing saying otherwise. With scanner_derived it is what a question counts unless the words name other kinds. Some images the scanner computed inline (an MP2RAGE UNI, a filtered copy) are filed here too.'}
+  acquisition: {description: 'An image the scanner acquired and wrote as its own primary output, with nothing saying otherwise. With scanner_derived it is what a question counts unless the words name other kinds. Some images the scanner computed inline (an MP2RAGE UNI, a filtered copy) are filed here too, and so is an original an export wrote again as ORIGINAL\SECONDARY (quality Resaved).'}
   # The scanner made it from images it had just taken: an ADC map, a Trace, a
   # synthetic contrast, a quantitative map. An ordinary image, and one whose
   # provenance a reader has to be told.
   scanner_derived: {description: 'An image the scanner computed from images it had just acquired, in the same series or beside it: a trace, an ADC or FA map, a Dixon part, an SWI image, a synthetic contrast, a perfusion or quantitative map, a subtraction. An ordinary image to read or measure; counted by default.'}
   # A workstation made it from images: a reformat, a projection.
-  reformat: {description: 'An image made from other images by reslicing or projecting them: an MPR plane, a MIP or minIP (also when the scanner made it inline), a stitched whole-spine image, or a map a workstation or third-party software wrote. Left out of a count unless the words ask for reformats, projections or every image.'}
+  # MRI pack 1.6.0: and a re-saved copy of an image its session holds as
+  # the scanner wrote it (quality Duplicate), so the image is counted once.
+  reformat: {description: 'An image made from other images by reslicing or projecting them: an MPR plane, a MIP or minIP (also when the scanner made it inline), a stitched whole-spine image, or a map a workstation or third-party software wrote. Also a second copy an export wrote of an image its session already holds as the scanner wrote it (quality Duplicate), so that image is counted once. Left out of a count unless the words ask for reformats, projections or every image.'}
   # An intermediate the scanner used to make something else, and not an image
   # in its own right. The MDME container is the case that proves it (7.1).
   working_scan: {description: 'An intermediate the scanner used to compute something else, not an image to read: the raw magnitude and phase of a synthetic MRI (MDME, QALAS) acquisition, a calibration or coil reference scan. Left out of counts and never converted unless named.'}

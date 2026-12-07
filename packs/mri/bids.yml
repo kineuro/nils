@@ -391,6 +391,11 @@ acq:
       Distorted: Distorted
       InputUnavailable: NoInput
       Encrypted: Encrypted
+    # MRI pack 1.6.0: the quality values Resaved and Duplicate have no token.
+    # A re-saved original holds the image the scanner wrote, so it is named
+    # as that image written PRIMARY would be; a copy is the same image as
+    # its twin and interchangeable with it, which a release that writes both
+    # tells by their pixels (one acquisition written twice).
 
 # What counts as a vendor's synthetic contrast, for the placement choice of
 # section 9.3: an image the scanner computed from a multi-parameter

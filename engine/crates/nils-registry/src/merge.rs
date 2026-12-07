@@ -48,6 +48,10 @@ pub enum Handling {
     /// joins every subject it makes at one time, so two subjects of one
     /// digest that turn out to be one person are the common case.
     Memberships,
+    /// Kept from the linkage store (`crate::subject_types`): the rows of
+    /// both subjects are made again from what it holds once the identities
+    /// moved, inside the merge's transactions.
+    FromLinkage,
 }
 
 /// Every table with a `subject_id` column, in either store, and what the
@@ -81,6 +85,8 @@ pub const SUBJECT_TABLES: &[(&str, Handling)] = &[
     ("measure", Handling::Repoint),
     // Wave 7a §5.4: a file held for want of its subject's id type value
     ("pseudonym_file", Handling::Repoint),
+    // schema 121: the ID types each subject holds an ID of
+    ("subject_id_type", Handling::FromLinkage),
     // the linkage store
     ("identity", Handling::Repoint),
 ];
@@ -295,6 +301,8 @@ pub fn merge_in(
             continue;
         }
         let n = match handling {
+            // made again below, once the identities moved
+            Handling::FromLinkage => continue,
             Handling::Repoint => repoint(registry, name, canonical.id, alias.id)?,
             Handling::Memberships => {
                 let m = memberships(registry, canonical.id, alias.id, &now)?;
@@ -386,6 +394,9 @@ pub fn merge_in(
             }],
         )?;
     }
+    // the ID types both subjects hold, as the linkage store holds them now
+    let types = crate::subject_types::refresh(registry, linkage, &[canonical.id, alias.id])?;
+    moved.insert("subject_id_type", types);
 
     // the audit row last, with everything counted
     let audit = audit::record_in(

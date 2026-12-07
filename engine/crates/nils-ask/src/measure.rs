@@ -50,6 +50,7 @@ impl MeasureError {
             path,
             message: inner.to_string(),
             next: next.to_string(),
+            dropped: None,
         }
     }
 }

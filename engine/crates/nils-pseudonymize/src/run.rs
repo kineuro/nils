@@ -1479,7 +1479,17 @@ impl<'a> Recorder<'a> {
                 .collect();
             let store = self.registry.store();
             let resolved = match store.begin() {
-                Ok(()) => self.resolver.resolve(store, &who, &now, make),
+                Ok(()) => self
+                    .resolver
+                    .resolve(store, &who, &now, make)
+                    .and_then(|r| {
+                        // the ID types of the identities it files, in the same
+                        // transaction (schema 121)
+                        self.resolver
+                            .note_types(store)
+                            .map_err(ResolveError::Home)?;
+                        Ok(r)
+                    }),
                 Err(e) => Err(ResolveError::Home(e.into())),
             };
             let resolved = match resolved {

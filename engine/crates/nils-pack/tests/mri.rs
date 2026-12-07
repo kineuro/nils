@@ -77,7 +77,7 @@ fn the_mri_pack_loads_and_its_corpus_holds() {
     );
     assert_eq!(
         pack.flags.len(),
-        594,
+        600,
         "v0's 138 flags and the seven helpers it keeps as context methods: \
          record 37 removed four that said the Dixon part twice and added \
          four that say what is wrong with an image, pack 0.9.0 added the \
@@ -189,7 +189,10 @@ fn the_mri_pack_loads_and_its_corpus_holds() {
          ruling 17's acquired image, a component other than the magnitude, \
          an ASL label or control image and an SWI-type EPI with SWI off, and the five of pack 1.2.2: what a \
          gradient-echo scout's header states (STIR, FLAIR, Trace, ADC, Velocity), \
-         and the one of pack 1.4.0: a coil named for the spine alone"
+         and the one of pack 1.4.0: a coil named for the spine alone, \
+         and the six of pack 1.6.0: a re-saved original, the image type's \
+         reformat tokens, a reformat mark the pack knows, an MR image's SOP \
+         class, the twin a copy is of, and a sequence named"
     );
     assert!(pack.cases >= 15, "{} cases", pack.cases);
     assert!(pack.overlay.is_none());

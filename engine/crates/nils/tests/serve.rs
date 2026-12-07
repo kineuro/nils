@@ -9411,9 +9411,12 @@ fn families_sweep(dsn: Option<&str>) {
     );
     run(&home, &["session", "rebuild"], None);
 
+    // five requests: the dataset's scans, Browse's, a visit's stacks, the
+    // subject's visits and the question; with four, the last was answered
+    // only when the other worker was still up
     let server = Server::start(
         &home,
-        4,
+        5,
         &[
             "--auth",
             "token",

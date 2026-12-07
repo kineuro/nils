@@ -976,6 +976,12 @@ fn apply(
         });
     }
     linkage::insert_identities(linkage, &rows)?;
+    // the ID types of the subjects it filed identities for, as the linkage
+    // store holds them inside this transaction (schema 121)
+    let mut filed: Vec<i64> = rows.iter().map(|r| r.subject_id).collect();
+    filed.sort_unstable();
+    filed.dedup();
+    crate::subject_types::refresh(registry, linkage, &filed)?;
     release_matches(registry, matches)
 }
 

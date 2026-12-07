@@ -369,6 +369,7 @@ pub fn options(
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        dropped: None,
     })?;
     let grain = set.grain;
     let (fields, dated) = paths_of(ask, set_name, set, validated, names, scope);
