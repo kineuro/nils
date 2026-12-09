@@ -95,7 +95,7 @@
 # says.
 name: bodypart-infer-fusion
 schema-version: "0.5"
-tool-version: "0.6.0"
+tool-version: "0.6.1"
 description: >-
   Propose body_part (fine) and body_region (coarse) per stack with the
   certified body-part model: an image encoder and a LightGBM head over its

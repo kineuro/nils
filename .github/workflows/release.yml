@@ -68,7 +68,8 @@ jobs:
     # An image is built only when the files its build reads (its Dockerfile, requirements,
     # pyproject and src, and for the body part the embed descriptor's encoder pins) changed
     # since the release that last shipped it, read from git against that release's tag
-    # (scripts/release-image-reuse.sh). Otherwise the job takes that release's
+    # (scripts/release-image-reuse.sh), and only under a version that release did not ship
+    # it as: one version names one image. Otherwise the job takes that release's
     # image, by the digest its IMAGES names, after the registry says anyone may
     # pull it, and tags it with this release too; where any of that fails, it
     # builds. Nothing is built or pushed for a tag the proof run refused.
@@ -88,10 +89,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ matrix.image }}
-        # the script says why either way; where it says nothing, the image is built
+        # the script says why either way; where it says nothing, the image is built. Where its
+        # files changed and its version did not, nothing is built and the job fails: a site
+        # that installed the image before refuses another under the same version (ci's
+        # `--check` meets this before the tag)
         run: |
           what=build ref="" from=""
           IFS=$'\t' read -r what ref from < <(scripts/release-image-reuse.sh "$IMAGE" "$GITHUB_SHA") || true
+          if [ "$what" = refuse ]; then
+            echo "$IMAGE's files changed since $from, but its version is still $ref: nothing is built (raise the version)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           if [ "${what:-build}" = reuse ] && [ -n "$ref" ]; then
             echo "$IMAGE's files are $from's: its image $ref is taken, not built" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "ref=$ref" >> "$GITHUB_OUTPUT"

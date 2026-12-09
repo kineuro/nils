@@ -243,7 +243,11 @@ def test_the_fusion_descriptor_declares_its_models_table_and_axes():
     text = ("fine_value", "coarse_value", "head_digest", "coarse_digest", "encoder_digest", "stage", "reason", "cascade_digest", "student_digest",
             "deferral_digest")
     assert all(cols[c] == "text" for c in text)
-    assert doc["tool-version"] == "0.6.0"
+    # the image's version, as every descriptor of the package says it: a
+    # rebuilt image is a new version, so a site keeps the two apart (2026-12-09)
+    from nils_bodypart import __version__
+
+    assert doc["tool-version"] == __version__
     # record 55 E5: scored at arrival with the touched planes filled, and
     # the slice cache's three input versions, read and written at /cache
     assert x["on-arrival"] == {"params": {"cache": "/cache", "overlap": "off", "cache_fill": "touched"}}

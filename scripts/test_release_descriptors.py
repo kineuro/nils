@@ -171,5 +171,45 @@ class Pullable(unittest.TestCase):
             self.assertEqual(called.call_count, 3)
 
 
+class Versions(unittest.TestCase):
+    """A package states one version, in its pyproject.toml, its __version__
+    and its descriptors' tool-version, which a site keeps its image under
+    (2026-12-09)."""
+
+    def run_versions(self, root: Path | None = None) -> subprocess.CompletedProcess:
+        args = [sys.executable, str(SCRIPT), "versions"] + (["--root", str(root)] if root else [])
+        return subprocess.run(args, capture_output=True, text=True)
+
+    def test_this_trees_packages_each_state_one_version(self):
+        r = self.run_versions()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("nils-bodypart ", r.stdout)
+
+    def test_a_descriptor_or_a_dunder_that_differs_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            package = root / "pipelines" / "nils-x"
+            (package / "src" / "nils_x").mkdir(parents=True)
+            (package / "x-score").mkdir()
+            (package / "x-train").mkdir()
+            (package / "pyproject.toml").write_text('[project]\nname = "nils-x"\nversion = "0.2.0"\n')
+            (package / "src" / "nils_x" / "__init__.py").write_text('__version__ = "0.2.0"\n')
+            (package / "x-score" / "nils.job.yml").write_text('name: x-score\ntool-version: "0.2.0"\n')
+            (package / "x-train" / "nils.job.yml").write_text('name: x-train\ntool-version: "0.1.0"\n')
+            r = self.run_versions(root)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("pipelines/nils-x/x-train/nils.job.yml says tool-version 0.1.0, its package 0.2.0", r.stderr)
+            self.assertNotIn("x-score", r.stderr)
+            (package / "x-train" / "nils.job.yml").write_text('name: x-train\ntool-version: "0.2.0"\n')
+            (package / "src" / "nils_x" / "__init__.py").write_text('__version__ = "0.1.9"\n')
+            r = self.run_versions(root)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("says __version__ 0.1.9, its pyproject.toml 0.2.0", r.stderr)
+            (package / "src" / "nils_x" / "__init__.py").write_text('__version__ = "0.2.0"\n')
+            r = self.run_versions(root)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, "nils-x 0.2.0, in its __version__ and 2 descriptor(s)\n")
+
+
 if __name__ == "__main__":
     unittest.main()

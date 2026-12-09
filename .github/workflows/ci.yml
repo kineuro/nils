@@ -1,6 +1,7 @@
 name: ci
 # Runs on every pull request and on main. "ci" checks the text, the SPDX headers and
-# the sign-offs; "engine" formats, lints and tests the engine on both registry
+# the sign-offs, and that a model image whose files changed since the release that last
+# shipped it carries a new version; "engine" formats, lints and tests the engine on both registry
 # backends; "v0-compare" tests the compare tool over a synthetic registry on both
 # backends; "bodypart" tests the body-part pipeline's rules, head and entry points
 # with stand-in encoders (record 43 S5); "build" is the six-target build of
@@ -34,6 +35,13 @@ jobs:
         run: scripts/check-spdx.sh
       - name: the release's descriptors script
         run: python3 scripts/test_release_descriptors.py
+      - name: the release's image reuse script
+        run: python3 scripts/test_release_image_reuse.py
+      - name: a model image built again carries a new version
+        # a site refuses a second image under a version it holds (2026-12-09)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-image-versions.sh
       - name: DCO on contracts/ and sdk/
         if: github.event_name == 'pull_request'
         run: scripts/check-dco.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

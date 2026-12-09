@@ -2,6 +2,23 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [1.0.0-beta.29] - 2026-12-09
+
+The twenty-ninth engine beta: a model image built again carries a new version, and a run that the software place refuses says why and what to do. The MRI pack is unchanged.
+
+A site keeps one image under each version of a tool in its software place. The body-part and System 1 images were built again in an earlier release under the versions they shipped with before, so a site that had installed the first build refused the new pipelines at every run, and the run said the pipeline itself had failed.
+
+After the update, add this release's body-part and System 1 pipelines that a site runs, one by name (`nils pipeline add --release bodypart-infer-fusion`, `nils pipeline add --release system1-score`); their first runs install the new images beside the old ones. No migration.
+
+### Added
+
+- The failure cause `software`, a dependency: a run refused because the software place holds another image under the pipeline's name and tool version. The refusal names the install, the image it holds and the way out: `nils software remove <app>@<version>` for an install the engine made, `nils software forget <app>@<version>` for one the site registered, and the next run installs the pipeline's own image. Its `fix` names both commands and their doors, for an administrator (`install:work`). A run that failed so before this release is read for the same cause when it is shown. The OpenAPI v7 description of `failure` names the causes `licence` and `software`.
+
+### Changed
+
+- The body-part package is 0.6.1 and the System 1 package 0.1.1, so their images are new versions to a site that installed the earlier builds. Every descriptor of the body-part package names the package's version as its tool version, and a test holds it to that.
+- A release builds a model image only under a version no earlier release shipped another image as: where a package's files changed since the release that last shipped its image and its version did not, the release stops and says which version to raise (`scripts/release-image-reuse.sh`). Every pull request runs the same check (`scripts/check-image-versions.sh`), and a check that each package states one version in its `pyproject.toml`, its `__version__` and its descriptors (`scripts/release-descriptors.py versions`).
+
 ## [pack-mri-v1.6.0] - 2026-12-06
 
 The MRI pack 1.6.0: an original image that an export wrote again as `ORIGINAL\SECONDARY` is counted as the acquisition or scanner-derived image it is, and marked so that a question can find it or leave it out; where its session also holds the image the scanner wrote PRIMARY, it is a copy and is not counted twice. It works with the engines 1.5.3 did (`engine: ">=1.0.0-beta.26, <2.0.0"`).

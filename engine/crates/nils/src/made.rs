@@ -47,6 +47,7 @@ pub(crate) fn cause_words(cause: &str) -> String {
         "time" => "out of time".into(),
         "input" => "an input refused".into(),
         "pipeline" => "the pipeline's own error".into(),
+        "software" => "another image installed under its version".into(),
         other => other.replace('_', " "),
     }
 }

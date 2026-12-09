@@ -15,7 +15,7 @@
 # The image is pinned as bodypart-embed/nils.job.yml says.
 name: bodypart-infer
 schema-version: "0.5"
-tool-version: "0.1.0"
+tool-version: "0.6.1"
 description: >-
   Propose the body part of each stack from a registered head and the stacks'
   embeddings, with v0's axial brain-neck rule and per-stack aggregation.
