@@ -9,7 +9,8 @@
 //! - `dependency`: something the engine or a container needs is missing or
 //!   does not start: dcm2niix, the container runtime, the subordinate ids
 //!   rootless podman unpacks an image with, an image that will not pull,
-//!   the GPU's driver.
+//!   the GPU's driver, a tool's terms or licence file, an install in the
+//!   software place that holds another image under the pipeline's version.
 //! - `resource`: the machine ran short: memory (a container killed with
 //!   137, or by the kernel's OOM killer), disk, a card's memory, the lane's
 //!   budget or its card, time.
@@ -79,10 +80,15 @@ pub enum Cause {
     /// A tool's terms not accepted, or its site licence file not in place
     /// (record 57 P5, Wave 7b section 6.5).
     Licence,
+    /// The software place holds another image under the pipeline's name
+    /// and tool version, which it never replaces by itself (2026-12-09: a
+    /// model image built again under its old version was refused at every
+    /// run, and the run said the pipeline itself had failed).
+    Software,
 }
 
 impl Cause {
-    pub const ALL: [Cause; 13] = [
+    pub const ALL: [Cause; 14] = [
         Cause::Dcm2niix,
         Cause::Runtime,
         Cause::Subuid,
@@ -96,6 +102,7 @@ impl Cause {
         Cause::Input,
         Cause::Pipeline,
         Cause::Licence,
+        Cause::Software,
     ];
 
     pub fn kind(self) -> Kind {
@@ -105,7 +112,8 @@ impl Cause {
             | Cause::Subuid
             | Cause::Image
             | Cause::GpuDriver
-            | Cause::Licence => Kind::Dependency,
+            | Cause::Licence
+            | Cause::Software => Kind::Dependency,
             Cause::Memory | Cause::Disk | Cause::GpuMemory | Cause::Lane | Cause::Time => {
                 Kind::Resource
             }
@@ -129,6 +137,7 @@ impl Cause {
             Cause::Input => "input",
             Cause::Pipeline => "pipeline",
             Cause::Licence => "licence",
+            Cause::Software => "software",
         }
     }
 
@@ -147,6 +156,13 @@ impl Cause {
                  not in the software place: an admin accepts them with nils software accept \
                  <app>@<version> (--file PATH places the licence file; the desk's Settings > \
                  Software offers both)"
+            }
+            Cause::Software => {
+                "the software place holds another image under this pipeline's name and tool \
+                 version, and it keeps one image under a version: an admin takes that install \
+                 away with nils software remove <app>@<version> (nils software forget for one \
+                 the site registered; the desk's Settings > Software offers both), then runs it \
+                 again, which installs the pipeline's own image"
             }
             Cause::Runtime => {
                 "the container runtime is missing or failed on its own: install rootless podman, \
@@ -243,6 +259,13 @@ impl Cause {
             Cause::Licence => json!({
                 "door": "POST /api/software/{app}/{version}/accept",
                 "command": "nils software accept <app>@<version>",
+                "grant": INSTALL_GRANT,
+            }),
+            Cause::Software => json!({
+                "door": "DELETE /api/software/{app}/{version}",
+                "command": "nils software remove <app>@<version>",
+                "forget_door": "POST /api/software/{app}/{version}/forget",
+                "forget_command": "nils software forget <app>@<version>",
                 "grant": INSTALL_GRANT,
             }),
             _ => Value::Null,
@@ -374,6 +397,11 @@ pub fn known(said: &Said<'_>) -> Option<Cause> {
         return Some(cause);
     }
     let e = said.error.to_lowercase();
+    // the software place's refusal as engines before 1.0.0-beta.29 wrote
+    // it, with no mark: a run that failed so is read for it when shown
+    if e.contains("in the software place with another image") {
+        return Some(Cause::Software);
+    }
     let log = said.log.map(str::to_lowercase).unwrap_or_default();
     let either = |words: &[&str]| any(&e, words) || any(&log, words);
     // the engine's own words of a converter it could not run
@@ -847,6 +875,45 @@ mod tests {
         assert_eq!(tail("ab", 3), "ab");
         // never inside a character
         assert_eq!(tail("aé", 1), "");
+    }
+
+    /// 2026-12-09: a run refused because the software place holds another
+    /// image under the pipeline's version said the pipeline itself had
+    /// failed; it is the place's, with the way out.
+    #[test]
+    fn another_image_under_the_version_is_the_software_place_s() {
+        let old = "bodypart-infer-fusion@0.6.0 is installed in the software place with another \
+                   image (sha256:4403); nils software remove bodypart-infer-fusion@0.6.0 or a \
+                   pack naming this version first";
+        assert_eq!(of(old), Cause::Software);
+        let now = format!(
+            "x@1 is registered in the software place {}",
+            mark(Cause::Software)
+        );
+        assert_eq!(of(&now), Cause::Software);
+        let doc = Cause::Software.doc();
+        assert_eq!(doc["kind"], "dependency");
+        assert_eq!(doc["cause"], "software");
+        assert_eq!(doc["fix"]["door"], "DELETE /api/software/{app}/{version}");
+        assert_eq!(
+            doc["fix"]["command"],
+            "nils software remove <app>@<version>"
+        );
+        assert_eq!(
+            doc["fix"]["forget_command"],
+            "nils software forget <app>@<version>"
+        );
+        assert_eq!(doc["fix"]["grant"], "install:work");
+        assert!(
+            doc["advice"]
+                .as_str()
+                .unwrap()
+                .contains("nils software remove")
+        );
+        assert_eq!(
+            Cause::ALL.iter().filter(|c| **c == Cause::Software).count(),
+            1
+        );
     }
 
     /// 2026-11-05: a container killed at its cap says the cap's size.

@@ -2355,17 +2355,12 @@ pub(crate) fn adopt_built(
 /// pipeline's own name and tool version, else that version with
 /// `-apptainer` where the first entry holds the same image in the docker
 /// or podman store (an image there is no file for apptainer). Refused
-/// where the entry holds another image.
+/// where the entry holds another image, with the way out and the software
+/// place's cause (2026-12-09: the refusal of a model image built again
+/// under its old version was told as the pipeline's own failure).
 fn entry_of(l: &Layout, p: &Pipeline) -> Result<(String, String), String> {
     let (app, version) = identity(p, None);
-    let other = |m: &Manifest, v: &str| {
-        format!(
-            "{app}@{v} is {} in the software place with another image ({}); nils software \
-             remove {app}@{v} or a pack naming this version first",
-            m.how.name(),
-            m.digest.as_deref().unwrap_or("none")
-        )
-    };
+    let other = |m: &Manifest, v: &str| refused_entry(&app, v, m, &p.image_digest);
     match Manifest::read(&l.manifest(&app, &version)) {
         None => Ok((app, version)),
         Some(m) if m.digest.as_deref() == Some(p.image_digest.as_str()) && m.kind.on_disk() => {
@@ -2382,6 +2377,28 @@ fn entry_of(l: &Layout, p: &Pipeline) -> Result<(String, String), String> {
         }
         Some(m) => Err(other(&m, &version)),
     }
+}
+
+/// The refusal of a pipeline's image where its entry `app@v` holds another
+/// one, `m`: the place keeps one image under a version, so the way out is
+/// to take the other away, `remove` for an install the engine made and
+/// `forget` for a registration, and the next run installs the pipeline's.
+fn refused_entry(app: &str, v: &str, m: &Manifest, digest: &str) -> String {
+    let way = match m.how {
+        How::Installed => format!("nils software remove {app}@{v} takes it away"),
+        How::Registered => format!(
+            "nils software forget {app}@{v} takes the registration back and leaves the site's \
+             install where it is"
+        ),
+    };
+    format!(
+        "{app}@{v} is {} in the software place with another image ({}) than this pipeline's \
+         ({digest}), and the place keeps one image under a version: {way} (the desk's Settings \
+         > Software offers it), and the next run installs this pipeline's image {}",
+        m.how.name(),
+        m.digest.as_deref().unwrap_or("none"),
+        nils_pipeline::failure::mark(nils_pipeline::failure::Cause::Software)
+    )
 }
 
 /// The install of the pipeline's image kept on disk already in its entry,

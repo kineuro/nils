@@ -3900,6 +3900,109 @@ fn an_image_in_another_runtime_s_store_is_not_the_apptainer_install() {
     assert_eq!(builds(), 2, "the second entry is found, not rebuilt");
 }
 
+/// 2026-12-09: the software place keeps one image under a version. A run
+/// whose pinned image differs from the install kept under its name and
+/// tool version (as on a site that installed an earlier build of the same
+/// version) is refused before anything runs, and the refusal is told as
+/// the software place's, a dependency, with the way out, not as the
+/// pipeline's own failure. Once the old install is removed, the next run
+/// installs its own image.
+#[test]
+fn another_image_under_the_version_is_refused_as_the_software_place_s() {
+    if !have("python3") {
+        eprintln!("python3 is not installed; the stand-ins need it, so this test is skipped");
+        return;
+    }
+    let lab = Lab::new("pipelines-another-image");
+    let fake = lab.bin.file("apptainer", FAKE_APPTAINER.as_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let apptainer_args = lab.bin.path().join("apptainer.log");
+    let t = lab.work.path().join("trace");
+    lab.add_descriptor(
+        "cpu-slow",
+        &stack_slow("cpu-slow", "{gpu: none, cores: 1, memory-gb: 1}", ""),
+    );
+    lab.ok(&["pipeline", "runtime", "--set", "apptainer"], None);
+    let run = |lab: &Lab| {
+        let mut c = lab.command(&lab.path);
+        c.args([
+            "run",
+            "cpu-slow",
+            "--select",
+            "selection:every@1",
+            "--param",
+            "sleep=0",
+        ])
+        .env("LANE_TRACE", &t)
+        .env("FAKE_APPTAINER_ARGS", &apptainer_args);
+        c.output().unwrap()
+    };
+    let builds = || {
+        std::fs::read_to_string(&apptainer_args)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("[\"build\""))
+            .count()
+    };
+    let first = run(&lab);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(builds(), 1);
+    // the install kept under cpu-slow@1 holds another image
+    let manifest_path = lab.work.path().join("software/cpu-slow/1/manifest.json");
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest["how"], "installed", "{manifest}");
+    let other = format!("sha256:{}", "0".repeat(64));
+    manifest["digest"] = json!(other);
+    std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+    let refused = run(&lab);
+    assert!(!refused.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        said.contains("cpu-slow@1 is installed in the software place with another image"),
+        "{said}"
+    );
+    assert!(
+        said.contains("nils software remove cpu-slow@1 takes it away"),
+        "{said}"
+    );
+    assert_eq!(builds(), 1, "nothing was built for the refused run");
+    let failed = newest_run(&lab);
+    assert_eq!(failed["failure"]["kind"], "dependency", "{failed}");
+    assert_eq!(failed["failure"]["cause"], "software", "{failed}");
+    assert_eq!(
+        failed["failure"]["fix"]["command"], "nils software remove <app>@<version>",
+        "{failed}"
+    );
+    let job = lab.json(&["jobs", "show", &failed["job_id"].to_string(), "--json"]);
+    assert_eq!(job["failure"]["cause"], "software", "{job}");
+    // the way out the refusal names: the old install goes, the next run
+    // installs the pipeline's own image under the version
+    lab.ok(&["software", "remove", "cpu-slow@1"], None);
+    let again = run(&lab);
+    assert!(
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    assert_eq!(builds(), 2);
+    let now: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    assert_ne!(now["digest"], json!(other), "{now}");
+}
+
 /// Record 49 R3: a secret the site sets is mounted read-only into the
 /// containers of the pipeline that declares it, and only those; it is never
 /// in an output, a log, the run's record or its results, even when the
