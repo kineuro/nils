@@ -35,6 +35,11 @@ it).
     release-descriptors.py pullable <ref>
         exits 0 where anyone may pull `ghcr.io/kineuro/<image>@sha256:<hex>`
         (the registry asked anonymously), 1 where not
+    release-descriptors.py versions [--root <dir>]
+        each package whose image the release builds states one version: its
+        pyproject.toml's, its __version__ and the tool-version of each of its
+        descriptors, which a site keeps the image under (2026-12-09); exits 1
+        naming each that differs
 
 Only the standard library: it runs on a bare runner. A descriptor is changed
 in its `container-image.image` line alone, and gains one comment line.
@@ -267,6 +272,54 @@ def cmd_pullable(a: argparse.Namespace) -> None:
     sys.exit(0 if pullable(a.ref) else 1)
 
 
+VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$', re.M)
+DUNDER_LINE = re.compile(r'^__version__\s*=\s*"([^"]+)"\s*$', re.M)
+TOOL_VERSION_LINE = re.compile(r'^tool-version:\s*"?([^"\s]+)"?\s*$', re.M)
+
+
+def versions(root: Path) -> tuple[list[str], list[str]]:
+    """Each package whose image the release builds (a `pipelines/<package>`
+    folder with a pyproject.toml), with the version its pyproject.toml
+    states, against its `__version__` and the tool-version of each of its
+    descriptors: the lines that agree, and the ones that do not.
+
+    A site keeps a pipeline's image in its software place under the
+    descriptor's tool-version, and refuses another image under a version it
+    holds already, so the three are one version, raised together whenever
+    the image is built again (`release-image-reuse.sh` refuses a rebuild
+    under the version the last release shipped it as). Until 2026-12-09
+    body part's descriptors said 0.6.0 and 0.1.0 while its image was built
+    three times."""
+    agree: list[str] = []
+    differ: list[str] = []
+    for project in sorted(root.glob("pipelines/*/pyproject.toml")):
+        package = project.parent
+        found = VERSION_LINE.search(project.read_text())
+        if not found:
+            differ.append(f"pipelines/{package.name}/pyproject.toml states no version")
+            continue
+        version = found.group(1)
+        for init in sorted(package.glob("src/*/__init__.py")):
+            said = DUNDER_LINE.search(init.read_text())
+            if said and said.group(1) != version:
+                differ.append(f"{init.relative_to(root)} says __version__ {said.group(1)}, its pyproject.toml {version}")
+        descriptors = sorted(package.glob("*/nils.job.yml"))
+        for d in descriptors:
+            said = TOOL_VERSION_LINE.search(d.read_text())
+            if not said or said.group(1) != version:
+                differ.append(f"{d.relative_to(root)} says tool-version {said.group(1) if said else 'none'}, its package {version}")
+        agree.append(f"{package.name} {version}, in its __version__ and {len(descriptors)} descriptor(s)")
+    return agree, differ
+
+
+def cmd_versions(a: argparse.Namespace) -> None:
+    agree, differ = versions(Path(a.root) if a.root else ROOT)
+    if differ:
+        fail("a package states two versions, raise them together:\n  " + "\n  ".join(differ))
+    for line in agree:
+        print(line)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -285,6 +338,9 @@ def main() -> None:
     u = sub.add_parser("pullable")
     u.add_argument("ref")
     u.set_defaults(fn=cmd_pullable)
+    v = sub.add_parser("versions")
+    v.add_argument("--root", default="", help="the tree to read, this one by default")
+    v.set_defaults(fn=cmd_versions)
     a = p.parse_args()
     a.fn(a)
 

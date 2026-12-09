@@ -19,7 +19,7 @@
 # The image is pinned as bodypart-embed/nils.job.yml says.
 name: bodypart-seed
 schema-version: "0.5"
-tool-version: "0.1.0"
+tool-version: "0.6.1"
 description: >-
   Suggest the stacks a person labels first, per body-part value: a diverse
   pick of the stacks the rules already named, and a zero-shot pick among the

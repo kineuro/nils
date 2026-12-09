@@ -14,4 +14,4 @@ fields mattered by leaving each out, and writes ``results.json`` with the
 opinions (``contracts/job/v1/opinions.schema.json``).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

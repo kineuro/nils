@@ -25,7 +25,7 @@
 # other MR stacks of their sessions. The image runs offline.
 name: system1-score
 schema-version: "0.5"
-tool-version: "0.1.0"
+tool-version: "0.1.1"
 description: >-
   System 1's opinion on each stack: its answer per axis, its calibrated
   probability, the rules' reliability on the header and the fields that

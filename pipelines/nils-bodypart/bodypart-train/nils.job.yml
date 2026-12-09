@@ -22,7 +22,7 @@
 # The image is pinned as bodypart-embed/nils.job.yml says.
 name: bodypart-train
 schema-version: "0.5"
-tool-version: "0.1.0"
+tool-version: "0.6.1"
 description: >-
   Fit a calibrated body-part head on a label set and the stacks' embeddings;
   report cross-validated accuracy, ECE and Brier; write the head and its card.

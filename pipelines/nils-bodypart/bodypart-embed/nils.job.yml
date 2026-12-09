@@ -25,7 +25,7 @@
 # the card where the lane leases one, and the CPU where it has none.
 name: bodypart-embed
 schema-version: "0.5"
-tool-version: "0.1.0"
+tool-version: "0.6.1"
 description: >-
   Embed the slices of each stack with BiomedCLIP and SigLIP2 at pinned
   revisions, after v0's preparation (slope and intercept, percentile clip,
