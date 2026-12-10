@@ -2378,7 +2378,7 @@ fn routed(
     // UX round 1: what models proposed, per model and axis, and a campaign
     // of what one left below its threshold
     if let Some(r) =
-        crate::proposal_doors::route(doors, registry, caller, method.as_str(), &segs, body)
+        crate::proposal_doors::route(doors, registry, caller, method.as_str(), &segs, query, body)
     {
         return r;
     }

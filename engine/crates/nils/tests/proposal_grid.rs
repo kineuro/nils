@@ -262,37 +262,10 @@ fn stacks_by_description(home: &TempDir) -> Vec<i64> {
 /// stack. Answers the model's id.
 fn model_proposing(home: &TempDir, given: &[(i64, &str, f64)]) -> i64 {
     let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
-    let enc = nils_registry::embedding::register_encoder(
-        &mut reg,
-        &nils_registry::embedding::Encoder {
-            name: "biomedclip",
-            version: "9f2c1e",
-            weights_digest: &format!("sha256:{}", "b".repeat(64)),
-            image_digest: None,
-        },
-        "runner@lab",
-    )
-    .unwrap();
-    let card = json!({"name": "bp-head", "version": "1", "kind": "head",
-        "digest": format!("sha256:{}", "1".repeat(64)), "task": "axis:body_part",
-        "encoder": {"digest": enc.digest}, "threshold": 0.9});
-    let m = nils_registry::model::register(&mut reg, &card, "anna@lab").unwrap();
-    let passed =
-        json!({"suite": "heldout", "passed": true, "checks": [{"name": "ece", "passed": true}]});
-    let m = nils_registry::model::admit(&mut reg, m.id, &passed, "anna@lab").unwrap();
+    let m = bp_head(&mut reg);
     let proposals: Vec<nils_registry::proposals::Proposal> = given
         .iter()
-        .map(|(stack, value, p)| nils_registry::proposals::Proposal {
-            stack_id: *stack,
-            axis: "body_part".into(),
-            value: (*value).into(),
-            probabilities: [(value.to_string(), *p), ("other".to_string(), 1.0 - p)]
-                .into_iter()
-                .collect(),
-            model_id: Some(m.id),
-            model_digest: None,
-            note: None,
-        })
+        .map(|(stack, value, p)| proposal(m, *stack, "body_part", value, *p))
         .collect();
     nils_registry::proposals::ingest(
         &mut reg,
@@ -307,7 +280,52 @@ fn model_proposing(home: &TempDir, given: &[(i64, &str, f64)]) -> i64 {
         None,
     )
     .unwrap();
-    m.id
+    m
+}
+
+/// The model's proposal of a value on a stack, at a probability.
+fn proposal(
+    model: i64,
+    stack: i64,
+    axis: &str,
+    value: &str,
+    p: f64,
+) -> nils_registry::proposals::Proposal {
+    nils_registry::proposals::Proposal {
+        stack_id: stack,
+        axis: axis.into(),
+        value: value.into(),
+        probabilities: [(value.to_string(), p), ("other".to_string(), 1.0 - p)]
+            .into_iter()
+            .collect(),
+        model_id: Some(model),
+        model_digest: None,
+        note: None,
+    }
+}
+
+/// `bp-head@1`, registered and admitted, its threshold 0.9; its id.
+fn bp_head(reg: &mut nils_registry::Registry) -> i64 {
+    let enc = nils_registry::embedding::register_encoder(
+        reg,
+        &nils_registry::embedding::Encoder {
+            name: "biomedclip",
+            version: "9f2c1e",
+            weights_digest: &format!("sha256:{}", "b".repeat(64)),
+            image_digest: None,
+        },
+        "runner@lab",
+    )
+    .unwrap();
+    let card = json!({"name": "bp-head", "version": "1", "kind": "head",
+        "digest": format!("sha256:{}", "1".repeat(64)), "task": "axis:body_part",
+        "encoder": {"digest": enc.digest}, "threshold": 0.9});
+    let m = nils_registry::model::register(reg, &card, "anna@lab").unwrap();
+    let passed =
+        json!({"suite": "heldout", "passed": true, "checks": [{"name": "ece", "passed": true}]});
+    nils_registry::model::admit(reg, m.id, &passed, "anna@lab")
+        .unwrap()
+        .id
 }
 
 #[test]
@@ -1363,14 +1381,19 @@ fn band(dsn: Option<&str>) {
     assert_eq!(kind, "person");
     assert_eq!(value.as_deref(), Some("neck"));
     assert_eq!(in_force, 1);
+    // review round, 2026-12-10: a band's decision names the band
     assert!(
-        why.contains("accepted bp-head@1's neck at 0.850 (run 41): band"),
+        why.contains(
+            "accepted bp-head@1's neck at 0.850 (run 41); band at or above 0.700 and below 0.900: band"
+        ),
         "{why}"
     );
     let (_, why, value, _) = decision_by(&home, s2, "cleo@lab").expect("s2's decision");
     assert_eq!(value.as_deref(), Some("brain"));
     assert!(
-        why.contains("corrected bp-head@1's neck at 0.800 (run 41) to brain: band"),
+        why.contains(
+            "corrected bp-head@1's neck at 0.800 (run 41) to brain; band at or above 0.700 and below 0.900: band"
+        ),
         "{why}"
     );
     // the one set apart and the one a person decided took nothing
@@ -1477,4 +1500,1192 @@ fn band(dsn: Option<&str>) {
             rows[0].text(2).unwrap()
         );
     }
+}
+
+// ----------------------------------------------------------------------
+// Review round (2026-12-10): one run, one dataset. Nima: "why dont we get
+// them separatly under review?" Every proposals door and the commit by
+// filter take `run` and `dataset`; the standing lists every run and every
+// dataset whatever it is narrowed to.
+
+/// Two datasets of invented scans, three runs of one pipeline, and the
+/// scans by name.
+struct Runs {
+    home: TempDir,
+    _data: Vec<TempDir>,
+    model: i64,
+    /// The pipeline's runs, oldest first.
+    run: [i64; 3],
+    /// study-a's scans a1 to a5.
+    a: [i64; 5],
+    /// study-b's scans b1 to b4.
+    b: [i64; 4],
+}
+
+/// A dataset `name` of one subject, one series a description, each series
+/// one scan, read as a source place reads its tree.
+fn dataset(home: &TempDir, name: &str, n: usize, descriptions: &[&str]) -> TempDir {
+    let dir = TempDir::new(&format!("pgrid-{name}"));
+    let study = format!("1.2.826.0.1.3680043.8.499.{n}1.1");
+    for (s, description) in descriptions.iter().enumerate() {
+        let series = format!("{study}.{}", s + 1);
+        for instance in 1..=2u32 {
+            let sop = format!("{series}.{instance}");
+            let mut e = synth::minimal_mr(&study, &series, &sop);
+            e.push(synth::text(
+                tags::PATIENT_ID,
+                VR::LO,
+                &format!("{name}-one"),
+            ));
+            e.push(synth::text(tags::STUDY_DATE, VR::DA, "20240131"));
+            e.push(synth::text(
+                tags::SERIES_NUMBER,
+                VR::IS,
+                &(s + 1).to_string(),
+            ));
+            e.push(synth::text(
+                tags::INSTANCE_NUMBER,
+                VR::IS,
+                &instance.to_string(),
+            ));
+            e.push(synth::text(tags::SERIES_DESCRIPTION, VR::LO, description));
+            e.push(synth::text(
+                tags::IMAGE_POSITION_PATIENT,
+                VR::DS,
+                &format!("0\\0\\{}", instance * 2),
+            ));
+            e.push(synth::text(
+                tags::IMAGE_ORIENTATION_PATIENT,
+                VR::DS,
+                "1\\0\\0\\0\\1\\0",
+            ));
+            dir.file(
+                &format!("sub-1/s{s}/IM_{instance:04}"),
+                &synth::part10(&MetaFields::mr(&sop), &e, true),
+            );
+        }
+    }
+    ok(
+        home,
+        &[
+            "place",
+            "add",
+            name,
+            dir.path().to_str().unwrap(),
+            "--role",
+            "source",
+            "--move-into",
+            "anon",
+            "--confirm-move",
+            "--patient-id",
+            "id-type:patient-id",
+            "--subjects",
+            "generated",
+        ],
+        None,
+    );
+    ok(home, &["digest", "--name", name, &format!("@{name}")], None);
+    dir
+}
+
+/// The stacks by their series description.
+fn described(home: &TempDir) -> std::collections::BTreeMap<String, i64> {
+    let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
+    let store = reg.store();
+    let sql = format!(
+        "SELECT stack_id, text_series_description FROM {}",
+        store.qualified("stack_fingerprint")
+    );
+    store
+        .query(&sql, &[])
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r.opt_text(1).unwrap().unwrap_or("").to_lowercase(),
+                r.int(0).unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// study-a (a1 to a5) and study-b (b1 to b4), and three runs of a pipeline
+/// `bp-infer@1` with `bp-head@1` (threshold 0.9). The first run proposed on
+/// every scan; the second, after it, on a1 and a2 again, which supersedes
+/// the first's neck group there (b1 is carried under the first run's key),
+/// and on a1's body region, which the model's card does not stage; the
+/// third proposed nothing.
+fn two_runs(dsn: Option<&str>, schema: &str) -> Runs {
+    let home = TempDir::new("pgrid-runs");
+    ok(
+        &home,
+        &["key", "add", "k"],
+        Some("a proposal grid test key\n"),
+    );
+    match dsn {
+        Some(dsn) => {
+            ok(
+                &home,
+                &[
+                    "init",
+                    "--backend",
+                    "postgres",
+                    "--dsn",
+                    dsn,
+                    "--schema",
+                    schema,
+                    "--key",
+                    "k",
+                ],
+                None,
+            );
+        }
+        None => {
+            ok(&home, &["init", "--key", "k"], None);
+        }
+    }
+    let data = vec![
+        dataset(&home, "study-a", 1, &["a1", "a2", "a3", "a4", "a5"]),
+        dataset(&home, "study-b", 2, &["b1", "b2", "b3", "b4"]),
+    ];
+    ok(&home, &["fingerprint"], None);
+    ok(
+        &home,
+        &["classify", "--pack-dir", packs().to_str().unwrap()],
+        None,
+    );
+    let named = described(&home);
+    let of = |d: &str| *named.get(d).unwrap_or_else(|| panic!("no {d}: {named:?}"));
+    let a = ["a1", "a2", "a3", "a4", "a5"].map(of);
+    let b = ["b1", "b2", "b3", "b4"].map(of);
+    let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
+    let model = bp_head(&mut reg);
+    let descriptor = json!({"name": "bp-infer", "x-nils": {"analysis-level": "session"}});
+    let (pipeline, _) = nils_registry::pipeline::add(
+        reg.store(),
+        &nils_registry::pipeline::New {
+            name: "bp-infer",
+            tool_version: "1.0",
+            descriptor: &descriptor,
+            descriptor_digest: "sha256:01",
+            image: "example/bp-infer@sha256:00",
+            image_digest: "sha256:00",
+            layout: "bids",
+            level: "session",
+            added_by: "ops@lab",
+            added_at: "2026-12-01T09:00:00Z",
+            pack: None,
+            pack_digest: None,
+            version_digest: "sha256:01",
+        },
+    )
+    .unwrap();
+    let params = json!({});
+    let summary = json!({});
+    let mut run = [0i64; 3];
+    for (i, day) in ["01", "02", "03"].iter().enumerate() {
+        let id = nils_registry::pipeline::start(
+            reg.store(),
+            &nils_registry::pipeline::NewRun {
+                pipeline_id: pipeline.id,
+                job_id: None,
+                handle_id: None,
+                selection: None,
+                params: &params,
+                runtime: "podman",
+                runtime_version: "5.0.3",
+                host: "ward-3",
+                device: "cpu",
+                model_ids: &[model],
+                label_set_id: None,
+                place_id: None,
+                scratch_place_id: None,
+                principal: "runner@lab",
+                actor: None,
+                started_at: &format!("2026-12-{day}T10:00:00Z"),
+            },
+        )
+        .unwrap();
+        nils_registry::pipeline::finish(
+            reg.store(),
+            id,
+            &nils_registry::pipeline::Finish {
+                status: "done",
+                finished_at: &format!("2026-12-{day}T10:05:00Z"),
+                exit_code: Some(0),
+                results_digest: None,
+                summary: &summary,
+                error: None,
+                failure: None,
+            },
+        )
+        .unwrap();
+        run[i] = id;
+    }
+    let ingest = |reg: &mut nils_registry::Registry, id: i64, given: &[(i64, &str, &str, f64)]| {
+        ingest_run(reg, model, id, given);
+    };
+    ingest(
+        &mut reg,
+        run[0],
+        &[
+            (a[0], "body_part", "neck", 0.6),
+            (a[1], "body_part", "neck", 0.85),
+            (a[2], "body_part", "brain", 0.95),
+            (a[3], "body_part", "spine", 0.55),
+            (a[4], "body_part", "chest", 0.4),
+            (b[0], "body_part", "neck", 0.7),
+            (b[1], "body_part", "spine", 0.5),
+            (b[2], "body_part", "brain", 0.97),
+            (b[3], "body_part", "chest", 0.45),
+        ],
+    );
+    ingest(
+        &mut reg,
+        run[1],
+        &[
+            (a[0], "body_part", "neck", 0.82),
+            (a[1], "body_part", "brain", 0.96),
+            (a[0], "body_region", "head", 0.6),
+        ],
+    );
+    Runs {
+        home,
+        _data: data,
+        model,
+        run,
+        a,
+        b,
+    }
+}
+
+/// A Postgres half: its own schema, dropped before and after.
+fn on_postgres(schema: &str, scenario: fn(Option<&str>, &str)) {
+    let Some(dsn) = std::env::var("NILS_TEST_POSTGRES_DSN")
+        .ok()
+        .filter(|d| !d.is_empty())
+    else {
+        eprintln!("NILS_TEST_POSTGRES_DSN is not set; the Postgres half is skipped");
+        return;
+    };
+    drop_schema(&dsn, schema);
+    scenario(Some(&dsn), schema);
+    drop_schema(&dsn, schema);
+}
+
+/// A run's proposals by `model`, each (stack, axis, value, probability).
+fn ingest_run(
+    reg: &mut nils_registry::Registry,
+    model: i64,
+    id: i64,
+    given: &[(i64, &str, &str, f64)],
+) {
+    let proposals: Vec<nils_registry::proposals::Proposal> = given
+        .iter()
+        .map(|(stack, axis, value, p)| proposal(model, *stack, axis, value, *p))
+        .collect();
+    nils_registry::proposals::ingest(
+        reg,
+        &nils_registry::proposals::Run {
+            id,
+            job_id: None,
+            principal: "runner@lab",
+            stacks: None,
+            models: None,
+        },
+        &proposals,
+        None,
+    )
+    .unwrap();
+}
+
+/// The stacks a page lists, in its order.
+fn listed(page: &Value) -> Vec<i64> {
+    page["scans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["stack"].as_i64().unwrap())
+        .collect()
+}
+
+/// The stacks a list of ids names, sorted.
+fn sorted(mut ids: Vec<i64>) -> Vec<i64> {
+    ids.sort_unstable();
+    ids
+}
+
+const SCHEMA_STANDING: &str = "nils_proposal_grid_standing";
+
+#[test]
+fn the_standing_lists_every_run_newest_first_with_its_axes_whatever_the_filter() {
+    standing_by_run(None, SCHEMA_STANDING);
+}
+
+#[test]
+fn the_standing_lists_every_run_newest_first_with_its_axes_whatever_the_filter_on_postgres_too() {
+    on_postgres(SCHEMA_STANDING, standing_by_run);
+}
+
+fn standing_by_run(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let server = Server::start(&r.home);
+    let [run1, run2, run3] = r.run;
+
+    // ------------------------------------------------ whole
+    let whole = server.ok("GET", "/api/review/proposals", None, READER);
+    assert_eq!(
+        whole["filter"],
+        json!({"run": null, "dataset": null}),
+        "{whole}"
+    );
+    assert_eq!(whole["count"], 2, "{whole}");
+    assert_eq!(whole["proposals"][0]["axis"], "body_part", "{whole}");
+    assert_eq!(whole["proposals"][0]["staged"]["stacks"], 3, "{whole}");
+    assert_eq!(whole["proposals"][0]["below"]["stacks"], 6, "{whole}");
+    assert_eq!(whole["proposals"][1]["axis"], "body_region", "{whole}");
+    assert_eq!(whole["proposals"][1]["below"]["stacks"], 1, "{whole}");
+    // every run that holds proposals, newest first; the third proposed
+    // nothing and holds none
+    let by_run = whole["by_run"].as_array().unwrap();
+    assert_eq!(
+        by_run
+            .iter()
+            .map(|x| x["run"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        vec![run2, run1],
+        "{whole}"
+    );
+    let second = &by_run[0];
+    assert_eq!(second["pipeline"], "bp-infer@1", "{second}");
+    assert_eq!(second["model"]["label"], "bp-head@1", "{second}");
+    assert_eq!(second["model"]["id"], r.model, "{second}");
+    assert!(
+        second["started_at"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("2026-12-02"),
+        "{second}"
+    );
+    assert!(
+        second["finished_at"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("2026-12-02"),
+        "{second}"
+    );
+    // one line per axis; the run's own counts are of distinct scans, so a1,
+    // below on both axes, is one scan
+    assert_eq!(second["staged"], 1, "{second}");
+    assert_eq!(second["below"], 1, "{second}");
+    assert_eq!(second["asked"], 0, "{second}");
+    assert_eq!(second["scans"], 2, "{second}");
+    let axes = second["axes"].as_array().unwrap();
+    assert_eq!(axes.len(), 2, "{second}");
+    assert_eq!(axes[0]["axis"], "body_part", "{second}");
+    assert_eq!(axes[0]["staged"], 1, "{second}");
+    assert_eq!(axes[0]["below"], 1, "{second}");
+    assert_eq!(axes[0]["threshold"], 0.9, "{second}");
+    assert_eq!(axes[0]["model"]["label"], "bp-head@1", "{second}");
+    assert_eq!(axes[1]["axis"], "body_region", "{second}");
+    assert_eq!(axes[1]["staged"], 0, "{second}");
+    assert_eq!(axes[1]["below"], 1, "{second}");
+    assert_eq!(second["datasets"], json!(["study-a"]), "{second}");
+    // the first run: its brain staged, and below it b1 (carried when the
+    // second run proposed on a1 and a2 again), a4, b2, a5 and b4
+    let first = &by_run[1];
+    assert_eq!(first["staged"], 2, "{first}");
+    assert_eq!(first["below"], 5, "{first}");
+    assert_eq!(first["scans"], 7, "{first}");
+    assert_eq!(first["axes"].as_array().unwrap().len(), 1, "{first}");
+    assert_eq!(first["axes"][0]["staged"], 2, "{first}");
+    assert_eq!(first["axes"][0]["below"], 5, "{first}");
+    assert_eq!(first["datasets"], json!(["study-b", "study-a"]), "{first}");
+    // every dataset its proposals wait on, the most first
+    assert_eq!(
+        whole["by_dataset"],
+        json!([
+            {"name": "study-a", "staged": 2, "below": 3, "asked": 0, "scans": 5},
+            {"name": "study-b", "staged": 1, "below": 3, "asked": 0, "scans": 4},
+        ]),
+        "{whole}"
+    );
+
+    // ------------------------------------------------ narrowed
+    // the rows count only what is within; the runs and the datasets stay
+    // whole
+    let of_run = server.ok(
+        "GET",
+        &format!("/api/review/proposals?run={run2}"),
+        None,
+        READER,
+    );
+    assert_eq!(
+        of_run["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{of_run}"
+    );
+    assert_eq!(of_run["count"], 2, "{of_run}");
+    assert_eq!(of_run["proposals"][0]["staged"]["stacks"], 1, "{of_run}");
+    assert_eq!(of_run["proposals"][0]["below"]["stacks"], 1, "{of_run}");
+    assert_eq!(of_run["proposals"][0]["runs"], json!([run2]), "{of_run}");
+    assert_eq!(of_run["by_run"], whole["by_run"], "{of_run}");
+    assert_eq!(of_run["by_dataset"], whole["by_dataset"], "{of_run}");
+    // within study-b the body region waits on nothing: its row is left out
+    let of_b = server.ok("GET", "/api/review/proposals?dataset=study-b", None, READER);
+    assert_eq!(
+        of_b["filter"],
+        json!({"run": null, "dataset": "study-b"}),
+        "{of_b}"
+    );
+    assert_eq!(of_b["count"], 1, "{of_b}");
+    assert_eq!(of_b["proposals"][0]["axis"], "body_part", "{of_b}");
+    assert_eq!(of_b["proposals"][0]["staged"]["stacks"], 1, "{of_b}");
+    assert_eq!(of_b["proposals"][0]["below"]["stacks"], 3, "{of_b}");
+    assert_eq!(of_b["by_run"], whole["by_run"], "{of_b}");
+    // both together
+    let both = server.ok(
+        "GET",
+        &format!("/api/review/proposals?run={run1}&dataset=study-a"),
+        None,
+        READER,
+    );
+    assert_eq!(both["count"], 1, "{both}");
+    assert_eq!(both["proposals"][0]["staged"]["stacks"], 1, "{both}");
+    assert_eq!(both["proposals"][0]["below"]["stacks"], 2, "{both}");
+    // a run the registry knows that holds no proposals is empty, not an
+    // error
+    let none = server.ok(
+        "GET",
+        &format!("/api/review/proposals?run={run3}"),
+        None,
+        READER,
+    );
+    assert_eq!(none["count"], 0, "{none}");
+    assert_eq!(none["proposals"], json!([]), "{none}");
+    assert_eq!(none["by_run"], whole["by_run"], "{none}");
+    drop(server);
+
+    // ------------------------------------------------ the keyboard
+    let out = ok(
+        &r.home,
+        &["review", "proposals", "--run", &run2.to_string(), "--json"],
+        None,
+    );
+    let doc: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(doc["filter"]["run"], run2, "{doc}");
+    assert_eq!(doc["count"], 2, "{doc}");
+    assert_eq!(doc["by_run"].as_array().unwrap().len(), 2, "{doc}");
+    let out = ok(
+        &r.home,
+        &["review", "proposals", "--dataset", "study-b"],
+        None,
+    );
+    assert!(out.contains("bp-head@1 on body_part"), "{out}");
+    assert!(!out.contains("on body_region"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "run {run2} (bp-infer@1)   1 staged   1 below   in study-a"
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "run {run1} (bp-infer@1)   2 staged   5 below   in study-b, study-a"
+        )),
+        "{out}"
+    );
+}
+
+const SCHEMA_ONCE: &str = "nils_proposal_grid_once";
+
+#[test]
+fn a_scan_staged_on_one_axis_and_below_on_another_waits_as_one_scan() {
+    once(None, SCHEMA_ONCE);
+}
+
+#[test]
+fn a_scan_staged_on_one_axis_and_below_on_another_waits_as_one_scan_on_postgres_too() {
+    on_postgres(SCHEMA_ONCE, once);
+}
+
+/// The dataset choice once added a dataset's staged and below counts, so a
+/// scan whose body region was staged and whose body part was below counted
+/// twice. `scans` counts each once.
+fn once(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let [_, _, run3] = r.run;
+    // a3, staged by the first run on body part, is proposed below the
+    // threshold on body region by the third
+    {
+        let mut reg = nils_registry::home::Home::new(r.home.path())
+            .open()
+            .unwrap();
+        ingest_run(
+            &mut reg,
+            r.model,
+            run3,
+            &[(r.a[2], "body_region", "head", 0.6)],
+        );
+    }
+    let server = Server::start(&r.home);
+    let whole = server.ok("GET", "/api/review/proposals", None, READER);
+    assert_eq!(
+        whole["by_dataset"],
+        json!([
+            {"name": "study-a", "staged": 2, "below": 4, "asked": 0, "scans": 5},
+            {"name": "study-b", "staged": 1, "below": 3, "asked": 0, "scans": 4},
+        ]),
+        "{whole}"
+    );
+    let by_run = whole["by_run"].as_array().unwrap();
+    assert_eq!(by_run[0]["run"], run3, "{whole}");
+    assert_eq!(by_run[0]["below"], 1, "{whole}");
+    assert_eq!(by_run[0]["scans"], 1, "{whole}");
+    assert_eq!(by_run[0]["datasets"], json!(["study-a"]), "{whole}");
+    // the first run's own counts stay its own
+    assert_eq!(by_run[2]["staged"], 2, "{whole}");
+    assert_eq!(by_run[2]["scans"], 7, "{whole}");
+    // within study-a, the rows count a3 on each axis, once on each
+    let of_a = server.ok("GET", "/api/review/proposals?dataset=study-a", None, READER);
+    let rows = of_a["proposals"].as_array().unwrap();
+    let region = rows.iter().find(|x| x["axis"] == "body_region").unwrap();
+    assert_eq!(region["below"]["stacks"], 2, "{of_a}");
+    let part = rows.iter().find(|x| x["axis"] == "body_part").unwrap();
+    assert_eq!(part["staged"]["stacks"], 2, "{of_a}");
+}
+
+const SCHEMA_UNKNOWN: &str = "nils_proposal_grid_unknown";
+
+#[test]
+fn an_unknown_run_or_dataset_is_refused_with_words_on_every_door() {
+    unknown(None, SCHEMA_UNKNOWN);
+}
+
+#[test]
+fn an_unknown_run_or_dataset_is_refused_with_words_on_every_door_on_postgres_too() {
+    on_postgres(SCHEMA_UNKNOWN, unknown);
+}
+
+fn unknown(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let server = Server::start(&r.home);
+    let m = r.model;
+    let posts = [
+        (
+            "/api/review/proposals/accept",
+            json!({"model": m, "axis": "body_part", "value": "neck", "seen": [r.b[0]]}),
+        ),
+        (
+            "/api/review/proposals/accept-band",
+            json!({"model": m, "axis": "body_part", "min": 0.5, "count": 1}),
+        ),
+        (
+            "/api/review/proposals/campaign",
+            json!({"model": m, "axis": "body_part"}),
+        ),
+        (
+            "/api/decisions/commit",
+            json!({"model": m, "axis": "body_part"}),
+        ),
+    ];
+    for (filter, words) in [
+        (("run", json!(999)), "no pipeline run 999"),
+        (("run", json!("999")), "no pipeline run 999"),
+        (("dataset", json!("study-x")), "no dataset study-x"),
+    ] {
+        let q = format!(
+            "{}={}",
+            filter.0,
+            filter
+                .1
+                .as_str()
+                .map_or(filter.1.to_string(), str::to_string)
+        );
+        for path in [
+            format!("/api/review/proposals?{q}"),
+            format!("/api/review/proposals/scans?model={m}&axis=body_part&{q}"),
+        ] {
+            let (status, doc) = server.call("GET", &path, None, CURATOR);
+            assert_eq!(status, 404, "{path}: {doc}");
+            assert_eq!(doc["error"], words, "{path}: {doc}");
+        }
+        for (path, body) in &posts {
+            let mut body = body.clone();
+            body[filter.0] = filter.1.clone();
+            let (status, doc) = server.call("POST", path, Some(body), CURATOR);
+            assert_eq!(status, 404, "{path}: {doc}");
+            assert_eq!(doc["error"], words, "{path}: {doc}");
+        }
+    }
+    // a run that is not a run's id at all
+    let (status, doc) = server.call(
+        "GET",
+        &format!("/api/review/proposals/scans?model={m}&axis=body_part&run=two"),
+        None,
+        CURATOR,
+    );
+    assert_eq!(status, 400, "{doc}");
+    assert_eq!(
+        doc["error"], "run: a pipeline run's id, a whole number",
+        "{doc}"
+    );
+    // nothing was written by any of it
+    let whole = server.ok("GET", "/api/review/proposals", None, CURATOR);
+    assert_eq!(whole["proposals"][0]["staged"]["stacks"], 3, "{whole}");
+    assert_eq!(whole["proposals"][0]["below"]["stacks"], 6, "{whole}");
+    drop(server);
+    // the keyboard says the same
+    for args in [
+        vec!["review", "proposals", "--run", "999"],
+        vec![
+            "review",
+            "proposals-scans",
+            "--model",
+            "bp-head@1",
+            "--axis",
+            "body_part",
+            "--run",
+            "999",
+        ],
+        vec!["review", "commit", "--run", "999"],
+    ] {
+        let (good, _, err) = run(&r.home, &args, None);
+        assert!(
+            !good && err.contains("no pipeline run 999"),
+            "{args:?}: {err}"
+        );
+    }
+    let (good, _, err) = run(
+        &r.home,
+        &["review", "proposals", "--dataset", "study-x"],
+        None,
+    );
+    assert!(!good && err.contains("no dataset study-x"), "{err}");
+}
+
+const SCHEMA_NARROW: &str = "nils_proposal_grid_narrow";
+
+#[test]
+fn each_proposals_door_narrows_by_run_and_by_dataset() {
+    narrow(None, SCHEMA_NARROW);
+}
+
+#[test]
+fn each_proposals_door_narrows_by_run_and_by_dataset_on_postgres_too() {
+    on_postgres(SCHEMA_NARROW, narrow);
+}
+
+fn narrow(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let server = Server::start(&r.home);
+    let [run1, run2, run3] = r.run;
+    let [a1, _a2, _a3, a4, a5] = r.a;
+    let [b1, b2, _b3, b4] = r.b;
+    let m = r.model;
+    let at = |q: &str| format!("/api/review/proposals/scans?model={m}&axis=body_part{q}");
+
+    // ------------------------------------------------ the page
+    let page = server.ok("GET", &at(&format!("&run={run2}")), None, READER);
+    assert_eq!(
+        page["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{page}"
+    );
+    assert_eq!(listed(&page), vec![a1], "{page}");
+    assert_eq!(page["total"], 1, "{page}");
+    let page = server.ok("GET", &at(&format!("&run={run1}")), None, READER);
+    assert_eq!(
+        sorted(listed(&page)),
+        sorted(vec![b1, a4, b2, b4, a5]),
+        "{page}"
+    );
+    assert_eq!(
+        page["values"],
+        json!([{"value": "chest", "count": 2}, {"value": "spine", "count": 2}, {"value": "neck", "count": 1}]),
+        "{page}"
+    );
+    assert_eq!(page["thresholds"], json!([0.9]), "{page}");
+    let page = server.ok("GET", &at("&dataset=study-a"), None, READER);
+    assert_eq!(
+        page["filter"],
+        json!({"run": null, "dataset": "study-a"}),
+        "{page}"
+    );
+    assert_eq!(listed(&page), vec![a1, a4, a5], "{page}");
+    let page = server.ok("GET", &at("&dataset=study-b"), None, READER);
+    assert_eq!(listed(&page), vec![b1, b2, b4], "{page}");
+    let page = server.ok(
+        "GET",
+        &at(&format!("&run={run1}&dataset=study-a")),
+        None,
+        READER,
+    );
+    assert_eq!(listed(&page), vec![a4, a5], "{page}");
+    // a run that proposed nothing: an empty page, not an error
+    let page = server.ok("GET", &at(&format!("&run={run3}")), None, READER);
+    assert_eq!(page["total"], 0, "{page}");
+    assert_eq!(page["scans"], json!([]), "{page}");
+
+    // ------------------------------------------------ the accept
+    // the re-read that holds the page to what it showed reads within the
+    // page's filter: b1's neck is the first run's, which the second run's
+    // page never held
+    let accept = "/api/review/proposals/accept";
+    let (status, doc) = server.call(
+        "POST",
+        accept,
+        Some(json!({"model": m, "axis": "body_part", "value": "neck", "run": run2, "seen": [b1]})),
+        CURATOR,
+    );
+    assert_eq!(status, 409, "{doc}");
+    assert_eq!(
+        doc["error"],
+        format!(
+            "bp-head@1 no longer proposes neck on scan {b1} in this band from run {run2}; it may have been decided: read the page again"
+        ),
+        "{doc}"
+    );
+    let (status, doc) = server.call(
+        "POST",
+        accept,
+        Some(json!({"model": m, "axis": "body_part", "value": "spine", "dataset": "study-a", "seen": [b2]})),
+        CURATOR,
+    );
+    assert_eq!(status, 409, "{doc}");
+    assert!(
+        doc["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("in this band in dataset study-a;"),
+        "{doc}"
+    );
+    assert!(decision_by(&r.home, b1, "cleo@lab").is_none());
+    assert!(decision_by(&r.home, b2, "cleo@lab").is_none());
+    // within the dataset that holds it, it is accepted
+    let done = server.ok(
+        "POST",
+        accept,
+        Some(json!({"model": m, "axis": "body_part", "value": "neck", "dataset": "study-b", "seen": [b1]})),
+        CURATOR,
+    );
+    assert_eq!(done["decided"], 1, "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": null, "dataset": "study-b"}),
+        "{done}"
+    );
+    let done = server.ok(
+        "POST",
+        accept,
+        Some(json!({"model": m, "axis": "body_part", "value": "spine", "run": run1.to_string(), "seen": [a4]})),
+        CURATOR,
+    );
+    assert_eq!(done["decided"], 1, "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": run1, "dataset": null}),
+        "{done}"
+    );
+
+    // ------------------------------------------------ the campaign
+    // of the second run, only its scan
+    let campaign = "/api/review/proposals/campaign";
+    let made = server.ok(
+        "POST",
+        campaign,
+        Some(json!({"model": m, "axis": "body_part", "name": "second", "run": run2})),
+        CURATOR,
+    );
+    assert_eq!(
+        made["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{made}"
+    );
+    let asked = |id: i64| -> Vec<i64> {
+        let mut reg = nils_registry::home::Home::new(r.home.path())
+            .open()
+            .unwrap();
+        let store = reg.store();
+        let sql = format!(
+            "SELECT stack_id FROM {} WHERE campaign_id = {id} ORDER BY stack_id",
+            store.qualified("campaign_item")
+        );
+        store
+            .query(&sql, &[])
+            .unwrap()
+            .iter()
+            .map(|row| row.int(0).unwrap())
+            .collect()
+    };
+    let second = made["campaign"]["id"].as_i64().unwrap();
+    assert_eq!(asked(second), vec![a1], "{made}");
+    // of the first run within study-b: b2 and b4, not a5 of the group b4
+    // shares with it
+    let made = server.ok(
+        "POST",
+        campaign,
+        Some(json!({"model": m, "axis": "body_part", "name": "first-b", "run": run1, "dataset": "study-b"})),
+        CURATOR,
+    );
+    assert_eq!(
+        made["filter"],
+        json!({"run": run1, "dataset": "study-b"}),
+        "{made}"
+    );
+    let first_b = made["campaign"]["id"].as_i64().unwrap();
+    assert_eq!(asked(first_b), sorted(vec![b2, b4]), "{made}");
+    assert_eq!(made["suggestions"]["suggestions"], 2, "{made}");
+    // and nothing of the first run waits in study-b outside a campaign now
+    let (status, doc) = server.call(
+        "POST",
+        campaign,
+        Some(json!({"model": m, "axis": "body_part", "run": run1, "dataset": "study-b"})),
+        CURATOR,
+    );
+    assert_eq!(status, 409, "{doc}");
+    assert!(
+        doc["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains(&format!("from run {run1} in dataset study-b")),
+        "{doc}"
+    );
+}
+
+const SCHEMA_BAND_RUN: &str = "nils_proposal_grid_band_run";
+
+#[test]
+fn the_band_with_no_value_accepts_each_scan_as_proposed_within_the_filter_only() {
+    band_within(None, SCHEMA_BAND_RUN);
+}
+
+#[test]
+fn the_band_with_no_value_accepts_each_scan_as_proposed_within_the_filter_only_on_postgres_too() {
+    on_postgres(SCHEMA_BAND_RUN, band_within);
+}
+
+/// The name of the newest job of a kind.
+fn newest_job_name(home: &TempDir, kind: &str) -> String {
+    let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
+    let store = reg.store();
+    let sql = format!(
+        "SELECT name FROM {} WHERE kind = '{kind}' ORDER BY id DESC",
+        store.qualified("job"),
+    );
+    store.query(&sql, &[]).unwrap()[0]
+        .opt_text(0)
+        .unwrap()
+        .unwrap_or("")
+        .to_string()
+}
+
+fn band_within(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let server = Server::start(&r.home);
+    let [run1, _run2, _run3] = r.run;
+    let [a1, _a2, _a3, a4, a5] = r.a;
+    let [b1, b2, _b3, b4] = r.b;
+    let m = r.model;
+    let door = "/api/review/proposals/accept-band";
+
+    // ------------------------------------------------ refusals
+    // across every run and dataset a band holds one value
+    let (status, doc) = server.call(
+        "POST",
+        door,
+        Some(json!({"model": m, "axis": "body_part", "min": 0.55, "count": 2})),
+        CURATOR,
+    );
+    assert_eq!(status, 400, "{doc}");
+    assert!(
+        doc["error"].as_str().unwrap_or("").contains(
+            "a band is accepted one value at a time, or every value within a run or a dataset"
+        ),
+        "{doc}"
+    );
+    // the count the page said is held against every value within the run
+    let (status, doc) = server.call(
+        "POST",
+        door,
+        Some(json!({"model": m, "axis": "body_part", "run": run1, "min": 0.55, "count": 3})),
+        CURATOR,
+    );
+    assert_eq!(status, 409, "{doc}");
+    assert!(
+        doc["error"].as_str().unwrap_or("").contains(&format!(
+            "bp-head@1 proposes a value on 2 scans in this band from run {run1} now, not 3: read the page again"
+        )),
+        "{doc}"
+    );
+
+    // ------------------------------------------------ within a run
+    // at or above 0.55 the first run holds b1's neck and a4's spine; a1's
+    // neck at 0.82 is the second run's
+    let queued = server.ok(
+        "POST",
+        door,
+        Some(json!({"model": m, "axis": "body_part", "run": run1, "min": 0.55, "count": 2, "why": "band"})),
+        CURATOR,
+    );
+    let job = queued["job"].as_i64().expect("a job");
+    assert_eq!(queued["value"], Value::Null, "{queued}");
+    assert_eq!(queued["stacks"], 2, "{queued}");
+    assert_eq!(
+        queued["values"],
+        json!([{"value": "neck", "count": 1}, {"value": "spine", "count": 1}]),
+        "{queued}"
+    );
+    assert_eq!(
+        queued["filter"],
+        json!({"run": run1, "dataset": null}),
+        "{queued}"
+    );
+    assert_eq!(
+        queued["words"],
+        format!(
+            "accepting 2 scan(s) of bp-head@1 on body_part at or above 0.550 from run {run1}, each as proposed, in cleo@lab's name, queued as job {job}"
+        ),
+        "{queued}"
+    );
+    let j = job_over(&server, job);
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(j["args"]["run"], run1, "{j}");
+    assert_eq!(j["args"]["value"], Value::Null, "{j}");
+    assert_eq!(
+        newest_job_name(&r.home, "accept-band"),
+        format!("accept bp-head@1's body_part at or above 0.550 from run {run1} (by cleo@lab)")
+    );
+    let result = &j["result"];
+    assert_eq!(result["decided"], 2, "{result}");
+    assert_eq!(
+        result["filter"],
+        json!({"run": run1, "dataset": null}),
+        "{result}"
+    );
+    assert!(
+        result["words"].as_str().unwrap_or("").starts_with(&format!(
+            "accepted 2 scan(s) of bp-head@1 on body_part as proposed (1 neck, 1 spine) from run {run1}"
+        )),
+        "{result}"
+    );
+    // each scan as its own value, the band and the run in its words
+    let (kind, why, value, in_force) = decision_by(&r.home, b1, "cleo@lab").expect("b1's");
+    assert_eq!(kind, "person");
+    assert_eq!(value.as_deref(), Some("neck"));
+    assert_eq!(in_force, 1);
+    assert_eq!(
+        why,
+        format!(
+            "accepted bp-head@1's neck at 0.700 (run {run1}); band at or above 0.550 for run {run1}: band"
+        )
+    );
+    let (_, why, value, _) = decision_by(&r.home, a4, "cleo@lab").expect("a4's");
+    assert_eq!(value.as_deref(), Some("spine"));
+    assert_eq!(
+        why,
+        format!(
+            "accepted bp-head@1's spine at 0.550 (run {run1}); band at or above 0.550 for run {run1}: band"
+        )
+    );
+    // nothing outside the run or below the band was touched
+    assert!(decision_by(&r.home, a1, "cleo@lab").is_none());
+    assert!(decision_by(&r.home, b2, "cleo@lab").is_none());
+    assert!(decision_by(&r.home, a5, "cleo@lab").is_none());
+
+    // ------------------------------------------------ within a dataset
+    // at or above 0.8 study-a holds only a1's neck now
+    let queued = server.ok(
+        "POST",
+        door,
+        Some(json!({"model": m, "axis": "body_part", "dataset": "study-a", "min": "0.8", "count": "1"})),
+        CURATOR,
+    );
+    let j = job_over(&server, queued["job"].as_i64().unwrap());
+    assert_eq!(j["state"], "done", "{j}");
+    assert_eq!(
+        newest_job_name(&r.home, "accept-band"),
+        "accept bp-head@1's body_part at or above 0.800 in dataset study-a (by cleo@lab)"
+    );
+    let (_, why, value, _) = decision_by(&r.home, a1, "cleo@lab").expect("a1's");
+    assert_eq!(value.as_deref(), Some("neck"));
+    assert!(
+        why.ends_with("; band at or above 0.800 for dataset study-a"),
+        "{why}"
+    );
+    assert!(decision_by(&r.home, b2, "cleo@lab").is_none());
+    drop(server);
+
+    // ------------------------------------------------ the keyboard
+    // a value is needed only without a run or a dataset
+    let (good, _, err) = run(
+        &r.home,
+        &[
+            "review",
+            "proposals-accept-band",
+            "--model",
+            "bp-head@1",
+            "--axis",
+            "body_part",
+            "--count",
+            "2",
+        ],
+        None,
+    );
+    assert!(!good && err.contains("--value"), "{err}");
+    // study-b at or above 0.4: b2's spine and b4's chest, each its own
+    let out = ok(
+        &r.home,
+        &[
+            "review",
+            "proposals-accept-band",
+            "--model",
+            "bp-head@1",
+            "--axis",
+            "body_part",
+            "--dataset",
+            "study-b",
+            "--min",
+            "0.4",
+            "--count",
+            "2",
+            "--pack-dir",
+            packs().to_str().unwrap(),
+            "--json",
+        ],
+        None,
+    );
+    let doc: Value = serde_json::from_str(out.lines().next().unwrap_or("").trim()).unwrap();
+    assert_eq!(doc["state"], "done", "{doc}");
+    assert_eq!(doc["decided"], 2, "{doc}");
+    assert_eq!(doc["filter"]["dataset"], "study-b", "{doc}");
+    assert_eq!(newest_value(&r.home, b2).as_deref(), Some("spine"));
+    assert_eq!(newest_value(&r.home, b4).as_deref(), Some("chest"));
+    // a5 is study-a's
+    assert_eq!(newest_value(&r.home, a5), None);
+}
+
+/// The value of the newest decision on a stack's body part, whoever
+/// wrote it.
+fn newest_value(home: &TempDir, stack: i64) -> Option<String> {
+    let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
+    let store = reg.store();
+    let sql = format!(
+        "SELECT value FROM {} WHERE scope = 'stack' AND ref = '{stack}' AND axis = 'body_part' ORDER BY id DESC",
+        store.qualified("decision"),
+    );
+    store
+        .query(&sql, &[])
+        .unwrap()
+        .first()
+        .and_then(|r| r.opt_text(0).unwrap().map(str::to_string))
+}
+
+const SCHEMA_COMMIT_RUN: &str = "nils_proposal_grid_commit_run";
+
+#[test]
+fn the_commit_by_run_commits_only_that_run_s_staged_items() {
+    commit_by_run(None, SCHEMA_COMMIT_RUN);
+}
+
+#[test]
+fn the_commit_by_run_commits_only_that_run_s_staged_items_on_postgres_too() {
+    on_postgres(SCHEMA_COMMIT_RUN, commit_by_run);
+}
+
+/// The status of a run's own `body_part` group of a value.
+fn group_status(home: &TempDir, run: i64, value: &str) -> String {
+    let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
+    let store = reg.store();
+    let sql = format!(
+        "SELECT status FROM {} WHERE group_key LIKE 'run:{run}|body_part:model|{value}|%' ORDER BY id",
+        store.qualified("review_item"),
+    );
+    store.query(&sql, &[]).unwrap()[0]
+        .text(0)
+        .unwrap()
+        .to_string()
+}
+
+/// Whether a stack's body part is decided in force on its own.
+fn in_force_on(home: &TempDir, stack: i64) -> bool {
+    let mut reg = nils_registry::home::Home::new(home.path()).open().unwrap();
+    let store = reg.store();
+    let sql = format!(
+        "SELECT COUNT(*) FROM {} WHERE scope = 'stack' AND ref = '{stack}' AND axis = 'body_part' \
+         AND committed_at IS NOT NULL AND withdrawn_at IS NULL",
+        store.qualified("decision"),
+    );
+    store.query(&sql, &[]).unwrap()[0].int(0).unwrap() > 0
+}
+
+fn commit_by_run(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let server = Server::start(&r.home);
+    let [run1, run2, _run3] = r.run;
+    let [_a1, _a2, a3, _a4, _a5] = r.a;
+    let [_b1, _b2, b3, _b4] = r.b;
+    let m = r.model;
+    let commit = "/api/decisions/commit";
+
+    // the second run's brain, a2, and nothing of the first run's
+    let done = server.ok(
+        "POST",
+        commit,
+        Some(json!({"model": m, "axis": "body_part", "run": run2})),
+        CURATOR,
+    );
+    assert_eq!(done["committed"].as_array().unwrap().len(), 1, "{done}");
+    assert_eq!(done["left"], 1, "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{done}"
+    );
+    assert_eq!(group_status(&r.home, run2, "brain"), "accepted");
+    assert_eq!(group_status(&r.home, run1, "brain"), "staged");
+    let standing = server.ok("GET", "/api/review/proposals", None, CURATOR);
+    let runs = standing["by_run"].as_array().unwrap();
+    assert_eq!(runs[0]["run"], run2, "{standing}");
+    assert_eq!(runs[0]["staged"], 0, "{standing}");
+    assert_eq!(runs[1]["staged"], 2, "{standing}");
+    // the first run's within study-a: a3, split from the group, which stays
+    // staged for b3 (the second run's proposals moved the registry on since
+    // the first run's were staged, so the commit says it goes on anyway)
+    let done = server.ok(
+        "POST",
+        commit,
+        Some(json!({
+            "model": m, "axis": "body_part", "run": run1, "dataset": "study-a", "anyway": true
+        })),
+        CURATOR,
+    );
+    assert_eq!(done["committed"].as_array().unwrap().len(), 1, "{done}");
+    assert_eq!(done["split"].as_array().unwrap().len(), 1, "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": run1, "dataset": "study-a"}),
+        "{done}"
+    );
+    assert!(in_force_on(&r.home, a3));
+    assert!(!in_force_on(&r.home, b3));
+    assert_eq!(group_status(&r.home, run1, "brain"), "staged");
+    drop(server);
+    // the keyboard commits the rest of the first run's
+    let out = ok(
+        &r.home,
+        &[
+            "review",
+            "commit",
+            "--run",
+            &run1.to_string(),
+            "--anyway",
+            "--no-wait",
+            "--pack-dir",
+            packs().to_str().unwrap(),
+        ],
+        None,
+    );
+    assert!(out.contains("committed 1 decision(s)"), "{out}");
+    assert_eq!(group_status(&r.home, run1, "brain"), "accepted");
 }

@@ -129,12 +129,33 @@ pub(crate) fn of_run(error: &str, exit_code: Option<i64>, summary: &Value) -> Va
         .doc()
 }
 
-/// A run's failure as it is shown: the one it recorded, else, for a run
-/// that failed before this was recorded, the one its error says; null for
-/// a run that did not fail.
+/// A failure recorded as the pipeline's own, read again (2026-12-10): an
+/// engine that did not yet know a cause recorded it as `pipeline`, so the
+/// error it kept is asked again, and a cause a newer engine knows (with its
+/// fix) is named now. Any other recorded cause is returned as recorded.
+fn reread(recorded: &Value, error: &str, exit_code: Option<i64>) -> Value {
+    if recorded["cause"] != Cause::Pipeline.name() {
+        return recorded.clone();
+    }
+    failure::known(&Said {
+        error,
+        exit_code,
+        ..Said::default()
+    })
+    .filter(|c| *c != Cause::Pipeline)
+    .map_or_else(|| recorded.clone(), Cause::doc)
+}
+
+/// A run's failure as it is shown: the one it recorded (read again where it
+/// is the pipeline's own), else, for a run that failed before this was
+/// recorded, the one its error says; null for a run that did not fail.
 pub(crate) fn of_run_doc(doc: &Value) -> Value {
     if !doc["failure"].is_null() {
-        return doc["failure"].clone();
+        return reread(
+            &doc["failure"],
+            doc["error"].as_str().unwrap_or_default(),
+            doc["exit_code"].as_i64(),
+        );
     }
     if doc["status"] != "failed" {
         return Value::Null;
@@ -153,7 +174,11 @@ pub(crate) fn of_run_doc(doc: &Value) -> Value {
 /// job that did not fail.
 pub(crate) fn of_job(job: &Value) -> Value {
     if !job["result"]["failure"].is_null() {
-        return job["result"]["failure"].clone();
+        return reread(
+            &job["result"]["failure"],
+            job["error"].as_str().unwrap_or_default(),
+            None,
+        );
     }
     if job["state"] != "failed" {
         return Value::Null;
@@ -280,6 +305,34 @@ mod tests {
         // and a job of that run, as its result recorded it
         let job = json!({"kind": "pipeline", "state": "failed", "error": "x", "result": {"run": 4, "failure": f}});
         assert_eq!(of_job(&job)["cap_gb"], 16.0);
+    }
+
+    #[test]
+    fn a_recorded_pipeline_failure_whose_error_a_newer_engine_names_reads_as_that_cause() {
+        let error =
+            "the model's image is in the software place with another image under the same version";
+        let old = Cause::Pipeline.doc();
+        let run = json!({"status": "failed", "error": error, "failure": old.clone()});
+        let read = of_run_doc(&run);
+        assert_eq!(read["cause"], "software");
+        assert_eq!(read, Cause::Software.doc());
+        assert!(read["fix"].is_object() || read["fix"].is_string());
+        let job = json!({"kind": "pipeline", "state": "failed", "error": error, "result": {"run": 3, "failure": old.clone()}});
+        assert_eq!(of_job(&job)["cause"], "software");
+        // an error nothing names stays the pipeline's own
+        let own = json!({"status": "failed", "error": "refused on purpose", "failure": old});
+        assert_eq!(of_run_doc(&own)["cause"], "pipeline");
+    }
+
+    #[test]
+    fn a_recorded_failure_of_another_cause_is_returned_as_recorded() {
+        // its error would read as the software place's, but the run
+        // recorded memory, and that stands
+        let error = "in the software place with another image";
+        let run = json!({"status": "failed", "error": error, "failure": Cause::Memory.doc()});
+        assert_eq!(of_run_doc(&run), Cause::Memory.doc());
+        let job = json!({"kind": "pipeline", "state": "failed", "error": error, "result": {"run": 3, "failure": Cause::Disk.doc()}});
+        assert_eq!(of_job(&job), Cause::Disk.doc());
     }
 
     #[test]

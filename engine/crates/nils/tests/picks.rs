@@ -2106,3 +2106,381 @@ fn a_sort_the_doors_queue_reads_the_served_packs() {
         "done"
     );
 }
+
+/// Two subjects with one T1 each and a study date, read into a dataset
+/// `ds`, sorted and picked at the keyboard, and a model whose answers say
+/// the first subject's T1 is the neck, staged for a person to commit.
+/// Answers the home, the dataset's place id and the stack of the first
+/// subject.
+fn re_sort_fixture(name: &str) -> (Home, i64, i64) {
+    use dicom_core::VR;
+    use dicom_dictionary_std::tags;
+    use nils_dicom::synth::{self, MetaFields};
+    let home = Home {
+        dir: TempDir::new(&format!("{name}-home")),
+        pg: None,
+    };
+    let (good, _, err) = home.run(&["key", "add", "k"], Some("a re-sort test key\n"));
+    assert!(good, "{err}");
+    home.ok(&["init", "--key", "k"]);
+    let dir = TempDir::new(&format!("{name}-ds"));
+    for (p, patient) in ["S-ONE", "S-TWO"].iter().enumerate() {
+        let study = format!("1.2.826.0.1.3680043.8.498.{}.1", p + 1);
+        let series = format!("{study}.1");
+        for instance in 1..=3u32 {
+            let sop = format!("{series}.{instance}");
+            let mut e = synth::minimal_mr(&study, &series, &sop);
+            e.push(synth::text(tags::PATIENT_ID, VR::LO, patient));
+            e.push(synth::text(tags::STUDY_DATE, VR::DA, "20240131"));
+            e.push(synth::text(tags::SERIES_NUMBER, VR::IS, "1"));
+            e.push(synth::text(
+                tags::INSTANCE_NUMBER,
+                VR::IS,
+                &instance.to_string(),
+            ));
+            e.push(synth::text(tags::SERIES_DESCRIPTION, VR::LO, "t1 mprage"));
+            dir.file(
+                &format!("sub-{p}/s0/IM_{instance:04}"),
+                &synth::part10(&MetaFields::mr(&sop), &e, true),
+            );
+        }
+    }
+    home.ok(&[
+        "place",
+        "add",
+        "ds",
+        dir.path().to_str().unwrap(),
+        "--role",
+        "source",
+        "--move-into",
+        "anon",
+        "--confirm-move",
+        "--patient-id",
+        "id-type:patient-id",
+        "--subjects",
+        "generated",
+    ]);
+    let packs = packs();
+    home.ok(&["digest", "@ds", "--name", "first"]);
+    home.ok(&["fingerprint"]);
+    home.ok(&["classify", "--pack-dir", &packs]);
+    home.ok(&["pick", "run", "--pack-dir", &packs]);
+    std::mem::forget(dir);
+    let mut store = home.store();
+    let place: i64 = store
+        .query(
+            &format!(
+                "SELECT id FROM {} WHERE name = 'ds'",
+                store.qualified("place")
+            ),
+            &[],
+        )
+        .unwrap()[0]
+        .int(0)
+        .unwrap();
+    // the first subject's stack
+    let stack: i64 = store
+        .query(
+            &format!(
+                "SELECT x.id FROM {} x JOIN {} se ON se.id = x.series_id \
+                 JOIN {} s ON s.id = se.subject_id ORDER BY s.id, x.id",
+                store.qualified("stack"),
+                store.qualified("series"),
+                store.qualified("subject"),
+            ),
+            &[],
+        )
+        .unwrap()[0]
+        .int(0)
+        .unwrap();
+    let mut reg = nils_registry::home::Home::new(home.dir.path())
+        .open()
+        .unwrap();
+    let enc = nils_registry::embedding::register_encoder(
+        &mut reg,
+        &nils_registry::embedding::Encoder {
+            name: "biomedclip",
+            version: "9f2c1e",
+            weights_digest: &format!("sha256:{}", "b".repeat(64)),
+            image_digest: None,
+        },
+        "runner@lab",
+    )
+    .unwrap();
+    let card = serde_json::json!({"name": "bp-head", "version": "1", "kind": "head",
+        "digest": format!("sha256:{}", "1".repeat(64)), "task": "axis:body_part",
+        "encoder": {"digest": enc.digest}, "threshold": 0.9});
+    let m = nils_registry::model::register(&mut reg, &card, "anna@lab").unwrap();
+    let passed = serde_json::json!({"suite": "heldout", "passed": true, "checks": [{"name": "ece", "passed": true}]});
+    let m = nils_registry::model::admit(&mut reg, m.id, &passed, "anna@lab").unwrap();
+    nils_registry::proposals::ingest(
+        &mut reg,
+        &nils_registry::proposals::Run {
+            id: 41,
+            job_id: None,
+            principal: "runner@lab",
+            stacks: None,
+            models: None,
+        },
+        &[nils_registry::proposals::Proposal {
+            stack_id: stack,
+            axis: "body_part".into(),
+            value: "neck".into(),
+            probabilities: [("neck".to_string(), 0.97), ("brain".to_string(), 0.03)]
+                .into_iter()
+                .collect(),
+            model_id: Some(m.id),
+            model_digest: None,
+            note: None,
+        }],
+        None,
+    )
+    .unwrap();
+    (home, place, stack)
+}
+
+/// The pick jobs of a registry, oldest first: `(name, state, command)`.
+fn pick_jobs(home: &Home) -> Vec<(String, String, Vec<String>)> {
+    home.json(&["jobs", "list", "--all", "--json"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|j| j["kind"] == "pick")
+        .map(|j| {
+            (
+                j["name"].as_str().unwrap_or_default().to_string(),
+                j["state"].as_str().unwrap_or_default().to_string(),
+                j["args"]["queued"]
+                    .as_array()
+                    .map(|a| a.iter().map(|w| w.as_str().unwrap().to_string()).collect())
+                    .unwrap_or_default(),
+            )
+        })
+        .rev()
+        .collect()
+}
+
+/// How many picks that apply now name this stack.
+fn picks_naming(home: &Home, stack: i64) -> i64 {
+    let mut store = home.store();
+    store
+        .query(
+            &format!(
+                "SELECT COUNT(*) FROM {} p JOIN {} ps ON ps.pick_id = p.id \
+                 WHERE ps.stack_id = {stack} AND p.withdrawn_at IS NULL",
+                store.qualified("pick"),
+                store.qualified("pick_stack")
+            ),
+            &[],
+        )
+        .unwrap()[0]
+        .int(0)
+        .unwrap()
+}
+
+/// 2026-12-10: a decision is put in force by a re-sort, and a main scan
+/// whose body part a person moved off the brain must stop being one, so a
+/// re-sort that ends done is followed by a pick run for its subjects.
+#[test]
+fn a_re_sort_that_ends_done_is_followed_by_a_pick_run_for_its_subjects() {
+    let (home, _, stack) = re_sort_fixture("picks-after-resort");
+    let packs = packs();
+    assert_eq!(
+        picks_naming(&home, stack),
+        1,
+        "the scan is the main one while its body part says brain"
+    );
+    let before = pick_jobs(&home).len();
+    home.ok(&[
+        "review",
+        "commit",
+        "--model",
+        "bp-head@1",
+        "--axis",
+        "body_part",
+        "--anyway",
+        "--no-wait",
+        "--pack-dir",
+        &packs,
+    ]);
+    home.ok(&["jobs", "work", "--once"]);
+    let after = pick_jobs(&home);
+    assert_eq!(after.len(), before + 1, "{after:?}");
+    let (name, state, command) = after.last().unwrap();
+    let resort = home
+        .json(&["jobs", "list", "--all", "--json"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "resort")
+        .expect("the re-sort job")["id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(name, &format!("pick after re-sort, job {resort}"));
+    assert_eq!(state, "done");
+    assert_eq!(
+        command[..4],
+        ["pick", "run", "--after-resort", &resort.to_string()]
+    );
+    assert!(command.contains(&"--pack".to_string()), "{command:?}");
+    // the stack a decision moved to the neck is no longer the main scan,
+    // and the other subject's still is
+    assert_eq!(picks_naming(&home, stack), 0, "{command:?}");
+    let mut store = home.store();
+    let others: i64 = store
+        .query(
+            &format!(
+                "SELECT COUNT(*) FROM {} WHERE withdrawn_at IS NULL",
+                store.qualified("pick")
+            ),
+            &[],
+        )
+        .unwrap()[0]
+        .int(0)
+        .unwrap();
+    assert_eq!(others, 1, "the other subject's pick stands");
+}
+
+/// 2026-12-10: a campaign's close puts its decisions in force with an
+/// inline re-sort, so the close job is followed by a pick run as a re-sort
+/// job is: a scan the close decided is the neck is no longer a main scan.
+#[test]
+fn a_campaign_close_is_followed_by_a_pick_run_for_the_scans_it_decided() {
+    let (home, _, stack) = re_sort_fixture("picks-after-close");
+    let packs = packs();
+    assert_eq!(
+        picks_naming(&home, stack),
+        1,
+        "the main scan before the close"
+    );
+    let work = TempDir::new("picks-after-close-sel");
+    let doc = work.path().join("every.json");
+    std::fs::write(
+        &doc,
+        serde_json::json!({"ast_version": 1, "sets": {"every": {"grain": "stack"}},
+            "out": {"set": "every", "level": "record"}})
+        .to_string(),
+    )
+    .unwrap();
+    home.ok(&[
+        "ask",
+        "selections",
+        "save",
+        "--name",
+        "every",
+        "--file",
+        doc.to_str().unwrap(),
+        "--pack-dir",
+        &packs,
+    ]);
+    let made = home.json(&[
+        "campaign",
+        "create",
+        "curate",
+        "--axis",
+        "body_part",
+        "--select",
+        "selection:every@1",
+        "--closes-into",
+        "decision",
+        "--pack-dir",
+        &packs,
+        "--json",
+    ]);
+    let items = made["items"].as_array().unwrap().len();
+    assert_eq!(items, 2, "{made}");
+    for _ in 0..items {
+        let claimed = home.json(&["campaign", "claim", "curate", "--json"]);
+        let item = claimed["item"]["stack_id"]
+            .as_i64()
+            .or_else(|| claimed["assignment"]["stack_id"].as_i64())
+            .unwrap_or_else(|| panic!("no stack in {claimed}"));
+        let value = if item == stack { "neck" } else { "brain" };
+        let a = claimed["assignment"]["id"].as_i64().unwrap().to_string();
+        home.ok(&["campaign", "answer", &a, "--value", value]);
+    }
+    let before = pick_jobs(&home).len();
+    let closed = home.json(&[
+        "campaign",
+        "close",
+        "curate",
+        "--pack-dir",
+        &packs,
+        "--json",
+    ]);
+    assert_eq!(closed["staged"], false, "{closed}");
+    assert_eq!(closed["resort"]["state"], "done", "{closed}");
+    home.ok(&["jobs", "work", "--once"]);
+    let after = pick_jobs(&home);
+    assert_eq!(after.len(), before + 1, "{after:?}");
+    let close_job = home
+        .json(&["jobs", "list", "--all", "--json"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| {
+            j["kind"] == "campaign" || j["name"].as_str().is_some_and(|n| n.contains("close"))
+        })
+        .expect("the close job")["id"]
+        .as_i64()
+        .unwrap();
+    let (name, state, command) = after.last().unwrap();
+    assert_eq!(name, &format!("pick after re-sort, job {close_job}"));
+    assert_eq!(state, "done");
+    assert_eq!(
+        command[..4],
+        ["pick", "run", "--after-resort", &close_job.to_string()]
+    );
+    assert_eq!(picks_naming(&home, stack), 0, "{command:?}");
+}
+
+#[test]
+fn a_dataset_whose_picks_are_off_is_left_out_of_the_pick_run_after_a_re_sort() {
+    let (home, place, stack) = re_sort_fixture("picks-after-resort-off");
+    let packs = packs();
+    home.ok(&["place", "set", &place.to_string(), "--picks", "off"]);
+    let before = pick_jobs(&home).len();
+    home.ok(&[
+        "review",
+        "commit",
+        "--model",
+        "bp-head@1",
+        "--axis",
+        "body_part",
+        "--anyway",
+        "--no-wait",
+        "--pack-dir",
+        &packs,
+    ]);
+    home.ok(&["jobs", "work", "--once"]);
+    assert_eq!(pick_jobs(&home).len(), before, "no pick run follows");
+    // the pick that was there is not decided again
+    assert_eq!(picks_naming(&home, stack), 1);
+}
+
+#[test]
+fn a_re_sort_that_sorted_nothing_queues_no_pick_run() {
+    let (home, _, _) = re_sort_fixture("picks-after-resort-none");
+    let before = pick_jobs(&home).len();
+    // a decision no scan answers to: the job ends done with nothing sorted
+    home.ok(&[
+        "jobs",
+        "enqueue",
+        "--",
+        "review",
+        "resort",
+        "--decisions",
+        "9999",
+    ]);
+    home.ok(&["jobs", "work", "--once"]);
+    let jobs = home.json(&["jobs", "list", "--all", "--json"]);
+    let resort = jobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "resort")
+        .expect("the re-sort job");
+    assert_eq!(resort["state"], "done", "{resort}");
+    assert_eq!(resort["result"]["sorted"], 0, "{resort}");
+    assert_eq!(pick_jobs(&home).len(), before);
+}

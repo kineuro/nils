@@ -339,7 +339,7 @@ pub(crate) const POLICY: &[(&str, bool, bool, &str, &str, &str, &str)] = &[
         true,
         false,
         "bounded",
-        "the decisions committed",
+        "the decisions committed, of a run or a dataset when named",
         "Committing staged decisions",
         "Committed staged decisions",
     ),
@@ -2780,6 +2780,10 @@ pub(crate) fn route(
                     .map(str::to_string)
                     .or_else(|| doc["model"].as_i64().map(|i| i.to_string()));
                 let axis = doc["axis"].as_str().map(str::to_string);
+                // review round, 2026-12-10: the staged items one run made,
+                // the scans one dataset holds, as the proposals doors read
+                // them
+                let within = crate::proposal_doors::within_body(registry, &doc)?;
                 let served = doors
                     .pack_dir
                     .as_ref()
@@ -2793,6 +2797,8 @@ pub(crate) fn route(
                     from: value_of("from")?,
                     to: value_of("to")?,
                     stacks,
+                    run: within.run,
+                    dataset: within.dataset.clone(),
                 };
                 let done = nils_registry::review::commit_where(
                     registry,
@@ -2819,6 +2825,7 @@ pub(crate) fn route(
                     "committed": done.decisions, "items": done.items, "left": done.left,
                     "split": done.split, "left_out_sealed": done.left_out_sealed,
                     "left_held": done.left_held, "resort": resort,
+                    "filter": within.as_json(),
                 })))
             }
             _ => Err(Reply::error(
@@ -5909,6 +5916,27 @@ fn run_close(
     let _ = nils_registry::job::set_result(registry.store(), job, &doc);
     let _ =
         nils_registry::job::finish(registry.store(), job, nils_registry::job::State::Done, None);
+    // 2026-12-10: and the main scans of the subjects it sorted are picked
+    // again, as after a re-sort job (a body part a close decided may move a
+    // scan off the brain)
+    if doc["resort"]["state"] == "done" {
+        let mut words = vec!["campaign".to_string(), "close".to_string()];
+        if let Some(dir) = &run.pack_dir {
+            words.extend(["--pack-dir".to_string(), dir.display().to_string()]);
+        }
+        if let Some(step) =
+            crate::pick_after::resort_step(registry.store(), job, Some(&doc), &words, &[])
+            && nils_registry::job::enqueue(
+                registry.store(),
+                &step,
+                Some(&crate::pick_after::resort_name(job)),
+                Some(&run.principal),
+            )
+            .is_ok()
+        {
+            crate::worker::wake();
+        }
+    }
     Ok((closed, doc))
 }
 

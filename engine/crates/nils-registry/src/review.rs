@@ -1714,6 +1714,14 @@ pub struct CommitFilter {
     pub to: Option<String>,
     /// Only on these stacks.
     pub stacks: Option<Vec<i64>>,
+    /// Only decisions on the review items this pipeline run made, as its
+    /// proposals card commits them (review round, 2026-12-10): items whose
+    /// group key starts `run:<id>|`, one a later run carried included.
+    pub run: Option<i64>,
+    /// Only on the stacks this dataset holds, held against every stack a
+    /// decision reaches as `stacks` is; a stack of a sealed sample it
+    /// reaches is left out, not refused, since the dataset names none.
+    pub dataset: Option<crate::place::DatasetSources>,
     /// Each name a value of the axis goes by, its label or the form the
     /// classifier stores, to its identity, from the served pack: `from`,
     /// `to`, what a decision says and what a stack holds are compared as
@@ -1742,6 +1750,8 @@ impl CommitFilter {
             && self.from.is_none()
             && self.to.is_none()
             && self.stacks.is_none()
+            && self.run.is_none()
+            && self.dataset.is_none()
     }
 }
 
@@ -2090,7 +2100,7 @@ pub fn commit_where(
 ) -> Result<CommittedPart, Error> {
     if filter.names_nothing() {
         return Err(refused(
-            "a commit by filter names a minimum confidence, a campaign, a model, an axis, from, to or stacks; commit --all commits everything",
+            "a commit by filter names a minimum confidence, a campaign, a model, an axis, from, to, stacks, a run or a dataset; commit --all commits everything",
         ));
     }
     if (filter.from.is_some() || filter.to.is_some()) && filter.axis.is_none() {
@@ -2195,13 +2205,29 @@ pub fn commit_where(
     let to = filter.to.as_deref().map(|v| filter.set_of(Some(v)));
     let from = filter.from.as_deref().map(|v| filter.set_of(Some(v)));
     let wanted: Option<BTreeSet<i64>> = filter.stacks.as_ref().map(|s| s.iter().copied().collect());
+    // the decisions of the run's items, read in the query by their key
+    let of_run: Option<BTreeSet<i64>> = match filter.run {
+        Some(run) => {
+            let sql = format!(
+                "SELECT decision_id FROM {} WHERE decision_id IS NOT NULL AND group_key LIKE 'run:{run}|%'",
+                store.qualified("review_item"),
+            );
+            let mut out = BTreeSet::new();
+            for r in store.query(&sql, &[])? {
+                out.insert(r.int(0)?);
+            }
+            Some(out)
+        }
+        None => None,
+    };
     // the decisions the filter names as decisions, before their stacks
     let named: Vec<&Staged> = staged
         .iter()
         .filter(|s| {
-            filter
-                .min_confidence
-                .is_none_or(|min| confidence.get(&s.id).is_some_and(|c| *c >= min))
+            of_run.as_ref().is_none_or(|r| r.contains(&s.id))
+                && filter
+                    .min_confidence
+                    .is_none_or(|min| confidence.get(&s.id).is_some_and(|c| *c >= min))
                 && filter
                     .campaign
                     .is_none_or(|want| campaign_of.get(&s.id) == Some(&want))
@@ -2229,7 +2255,27 @@ pub fn commit_where(
         .into_iter()
         .collect();
     let sealed = sealed_writes(store, &reached_stacks)?;
-    let per_stack = from.is_some() || wanted.is_some() || !sealed.is_empty();
+    // of the stacks the decisions reach, the ones the dataset holds
+    let in_dataset: Option<BTreeSet<i64>> = match &filter.dataset {
+        Some(d) => {
+            let mut out = BTreeSet::new();
+            for chunk in reached_stacks.chunks(500) {
+                let sql = format!(
+                    "SELECT s.id FROM {} s WHERE s.id IN ({}) AND {}",
+                    store.qualified("stack"),
+                    id_list(chunk),
+                    d.holds_sql(store, "s.id"),
+                );
+                for r in store.query(&sql, &[])? {
+                    out.insert(r.int(0)?);
+                }
+            }
+            Some(out)
+        }
+        None => None,
+    };
+    let per_stack =
+        from.is_some() || wanted.is_some() || in_dataset.is_some() || !sealed.is_empty();
     let reach = if per_stack {
         all_reach
     } else {
@@ -2251,6 +2297,7 @@ pub fn commit_where(
     let passes = |stack: &i64| -> bool {
         !sealed.contains(stack)
             && wanted.as_ref().is_none_or(|w| w.contains(stack))
+            && in_dataset.as_ref().is_none_or(|d| d.contains(stack))
             && from.as_ref().is_none_or(|f| {
                 now_holds
                     .get(stack)
@@ -2370,7 +2417,8 @@ pub fn commit_where(
             details: Some(serde_json::json!({
                 "anyway": anyway, "min_confidence": filter.min_confidence, "campaign": filter.campaign,
                 "model": model_id, "axis": filter.axis, "from": filter.from, "to": filter.to,
-                "stacks": filter.stacks.as_ref().map(Vec::len),
+                "stacks": filter.stacks.as_ref().map(Vec::len), "run": filter.run,
+                "dataset": filter.dataset.as_ref().map(|d| d.name.as_str()),
             })),
         },
     )?;

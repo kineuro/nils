@@ -1361,6 +1361,73 @@ fn in_list(ids: &[i64]) -> String {
         .join(", ")
 }
 
+/// What a proposals door is narrowed to (review round, 2026-12-10; Nima:
+/// "why dont we get them separatly under review?"): the items one pipeline
+/// run made, the stacks one dataset holds, or both. Neither narrows
+/// nothing. Both are conditions in the query, so a door narrowed to a few
+/// scans never reads the members of every run.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Within {
+    /// Only the items this run made: their group key starts `run:<id>|`,
+    /// as [`held`] counts them. An item carried from a group a later run
+    /// superseded stays its own run's.
+    pub run: Option<i64>,
+    /// Only the stacks this dataset holds, by the `source` rows its caller
+    /// resolved as a `main@dataset:` scope resolves them
+    /// ([`crate::place::dataset_sources`]).
+    pub dataset: Option<crate::place::DatasetSources>,
+}
+
+impl Within {
+    /// Whether it narrows nothing.
+    pub fn is_whole(&self) -> bool {
+        self.run.is_none() && self.dataset.is_none()
+    }
+
+    /// ` AND` the condition a review item's group key `column` meets, or
+    /// nothing where no run is named.
+    pub fn items_sql(&self, column: &str) -> String {
+        match self.run {
+            Some(run) => format!(" AND {column} LIKE 'run:{run}|%'"),
+            None => String::new(),
+        }
+    }
+
+    /// ` AND` the condition a stack id `column` meets, or nothing where no
+    /// dataset is named.
+    pub fn stacks_sql(&self, store: &Store, column: &str) -> String {
+        match &self.dataset {
+            Some(d) => format!(" AND {}", d.holds_sql(store, column)),
+            None => String::new(),
+        }
+    }
+
+    /// As every answer of a proposals door says it: `{run, dataset}`.
+    pub fn as_json(&self) -> Value {
+        json!({"run": self.run, "dataset": self.dataset.as_ref().map(|d| d.name.as_str())})
+    }
+
+    /// The filter in words after what it narrows, the run led by
+    /// `run_word` and the dataset by `dataset_word` (by `in` after a run):
+    /// ` from run 222`, ` in dataset study-a`, ` from run 222 in dataset
+    /// study-a`, or nothing.
+    pub fn words(&self, run_word: &str, dataset_word: &str) -> String {
+        let mut out = String::new();
+        if let Some(run) = self.run {
+            out.push_str(&format!(" {run_word} run {run}"));
+        }
+        if let Some(d) = &self.dataset {
+            let word = if self.run.is_some() {
+                "in"
+            } else {
+                dataset_word
+            };
+            out.push_str(&format!(" {word} dataset {}", d.name));
+        }
+        out
+    }
+}
+
 /// A model's `<axis>:model` item that still waits, as read.
 struct Waiting {
     id: i64,
@@ -1373,8 +1440,13 @@ struct Waiting {
     evidence: Value,
 }
 
-/// The `<axis>:model` items open or staged, of one axis when named.
-fn waiting(store: &mut Store, axis: Option<&str>) -> Result<Vec<Waiting>, StoreError> {
+/// The `<axis>:model` items open or staged, of one axis when named, of one
+/// run when `within` names it.
+fn waiting(
+    store: &mut Store,
+    axis: Option<&str>,
+    within: &Within,
+) -> Result<Vec<Waiting>, StoreError> {
     let t = table("review_item");
     let d = store.dialect();
     let mut params = Vec::new();
@@ -1387,9 +1459,10 @@ fn waiting(store: &mut Store, axis: Option<&str>) -> Result<Vec<Waiting>, StoreE
     };
     let sql = format!(
         "SELECT id, status, decision_id, {} FROM {} WHERE status IN ('open', 'staged') \
-         AND scope IN ('stack', 'group') AND {kind} ORDER BY id",
+         AND scope IN ('stack', 'group') AND {kind}{} ORDER BY id",
         d.text_of(t.column("evidence").expect("evidence")),
         store.qualified("review_item"),
+        within.items_sql("group_key"),
     );
     let mut out = Vec::new();
     for r in store.query(&sql, &params)? {
@@ -1416,15 +1489,21 @@ fn waiting(store: &mut Store, axis: Option<&str>) -> Result<Vec<Waiting>, StoreE
     Ok(out)
 }
 
-/// Each item's members: (every one, the ones not decided yet).
-fn member_counts(store: &mut Store, ids: &[i64]) -> Result<BTreeMap<i64, (i64, i64)>, StoreError> {
+/// Each item's members: (every one, the ones not decided yet), of the
+/// stacks the dataset holds when `within` names one.
+fn member_counts(
+    store: &mut Store,
+    ids: &[i64],
+    within: &Within,
+) -> Result<BTreeMap<i64, (i64, i64)>, StoreError> {
     let mut out = BTreeMap::new();
     for chunk in ids.chunks(500) {
         let sql = format!(
             "SELECT item_id, COUNT(*), SUM(CASE WHEN decided_at IS NULL THEN 1 ELSE 0 END) \
-             FROM {} WHERE item_id IN ({}) GROUP BY item_id",
+             FROM {} WHERE item_id IN ({}){} GROUP BY item_id",
             store.qualified("review_member"),
-            in_list(chunk)
+            in_list(chunk),
+            within.stacks_sql(store, "stack_id"),
         );
         for r in store.query(&sql, &[])? {
             out.insert(r.int(0)?, (r.int(1)?, r.opt_int(2)?.unwrap_or(0)));
@@ -1457,28 +1536,21 @@ fn free_name(store: &mut Store, model: &Model, axis: &str) -> Result<String, Err
     Ok(name)
 }
 
-/// Every model's proposals that still wait, per model and axis, the most
-/// scans first (UX round 1): counts only, never a stack.
-pub fn standing(registry: &mut Registry) -> Result<Vec<Standing>, Error> {
-    let epoch = registry.meta().epoch;
-    let store = registry.store();
-    let items = waiting(store, None)?;
-    if items.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ids: Vec<i64> = items.iter().map(|w| w.id).collect();
-    let members = member_counts(store, &ids)?;
-    let asked_by = crate::campaign::held_review_items(store).map_err(|e| match e {
+/// The items an open campaign asks, each with the asking campaign's name.
+fn asked_items(store: &mut Store) -> Result<BTreeMap<i64, String>, Error> {
+    crate::campaign::held_review_items(store).map_err(|e| match e {
         crate::campaign::Error::Store(s) => Error::Store(s),
         other => Error::Refused(other.to_string()),
-    })?;
-    let decisions: Vec<i64> = items
-        .iter()
-        .filter(|w| w.staged)
-        .filter_map(|w| w.decision)
-        .collect();
-    let held = review::held_decisions(store, &decisions)?;
-    let mut staged_at: BTreeMap<i64, Option<i64>> = BTreeMap::new();
+    })
+}
+
+/// Of these decisions, the ones still staged (neither committed nor
+/// withdrawn), each with the epoch it was staged at.
+fn still_staged(
+    store: &mut Store,
+    decisions: &[i64],
+) -> Result<BTreeMap<i64, Option<i64>>, StoreError> {
+    let mut out = BTreeMap::new();
     for chunk in decisions.chunks(500) {
         let sql = format!(
             "SELECT id, epoch_staged FROM {} WHERE id IN ({}) AND committed_at IS NULL AND withdrawn_at IS NULL",
@@ -1486,14 +1558,49 @@ pub fn standing(registry: &mut Registry) -> Result<Vec<Standing>, Error> {
             in_list(chunk)
         );
         for r in store.query(&sql, &[])? {
-            staged_at.insert(r.int(0)?, r.opt_int(1)?);
+            out.insert(r.int(0)?, r.opt_int(1)?);
         }
     }
+    Ok(out)
+}
+
+/// Every model's proposals that still wait, per model and axis, the most
+/// scans first (UX round 1): counts only, never a stack.
+pub fn standing(registry: &mut Registry) -> Result<Vec<Standing>, Error> {
+    standing_within(registry, &Within::default())
+}
+
+/// [`standing`] within a run, a dataset or both (review round,
+/// 2026-12-10): each row counts only the run's items and the scans the
+/// dataset holds, and a row with nothing within is left out.
+pub fn standing_within(registry: &mut Registry, within: &Within) -> Result<Vec<Standing>, Error> {
+    let epoch = registry.meta().epoch;
+    let store = registry.store();
+    let items = waiting(store, None, within)?;
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<i64> = items.iter().map(|w| w.id).collect();
+    let members = member_counts(store, &ids, within)?;
+    let asked_by = asked_items(store)?;
+    let decisions: Vec<i64> = items
+        .iter()
+        .filter(|w| w.staged)
+        .filter_map(|w| w.decision)
+        .collect();
+    let held = review::held_decisions(store, &decisions)?;
+    let staged_at = still_staged(store, &decisions)?;
     let mut by: BTreeMap<(i64, String), Standing> = BTreeMap::new();
     let mut thresholds: BTreeMap<(i64, String), BTreeSet<String>> = BTreeMap::new();
     let mut runs: BTreeMap<(i64, String), BTreeSet<i64>> = BTreeMap::new();
     let mut campaigns: BTreeMap<(i64, String), BTreeSet<String>> = BTreeMap::new();
     for w in &items {
+        let (all, open) = members.get(&w.id).copied().unwrap_or((0, 0));
+        // within a dataset, an item none of whose scans it holds is not
+        // there at all: not its group, its threshold nor its run
+        if within.dataset.is_some() && all == 0 {
+            continue;
+        }
         let key = (w.model, w.axis.clone());
         if !by.contains_key(&key) {
             let Some(model) = model::get(store, w.model)? else {
@@ -1527,7 +1634,6 @@ pub fn standing(registry: &mut Registry) -> Result<Vec<Standing>, Error> {
         if let Some(r) = w.run {
             runs.entry(key.clone()).or_default().insert(r);
         }
-        let (all, open) = members.get(&w.id).copied().unwrap_or((0, 0));
         if w.staged {
             // a staged decision that is no longer staged waits for nothing
             let Some(d) = w.decision.filter(|d| staged_at.contains_key(d)) else {
@@ -1580,6 +1686,389 @@ pub fn standing(registry: &mut Registry) -> Result<Vec<Standing>, Error> {
             .then_with(|| a.model.id.cmp(&b.model.id))
     });
     Ok(out)
+}
+
+// ------------------------- per run and per dataset (review round)
+
+/// One model's proposals on one axis that one run made and that still wait
+/// (review round, 2026-12-10), as the run's card draws a line of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxisOfRun {
+    pub model: Model,
+    pub axis: String,
+    /// The lowest threshold the run staged at on the axis; none where the
+    /// model's card names none.
+    pub threshold: Option<f64>,
+    /// The scans its staged items hold, which a commit puts in force.
+    pub staged: i64,
+    /// The scans not decided yet in its open items no open campaign asks.
+    pub below: i64,
+    /// The same in the open items an open campaign asks.
+    pub asked: i64,
+}
+
+impl AxisOfRun {
+    fn scans(&self) -> i64 {
+        self.staged + self.below + self.asked
+    }
+
+    pub fn as_json(&self) -> Value {
+        json!({
+            "axis": self.axis,
+            "model": {"id": self.model.id, "label": self.model.label()},
+            "threshold": self.threshold,
+            "staged": self.staged,
+            "below": self.below,
+            "asked": self.asked,
+        })
+    }
+}
+
+/// A run's proposals that still wait (review round, 2026-12-10; Nima: "why
+/// dont we get them separatly under review?"): what Review's Proposals page
+/// draws a card of, one run apart from every other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunStanding {
+    pub run: i64,
+    /// The run's pipeline as `name@version`, and when it started and ended;
+    /// none where the registry holds no row of the run.
+    pub pipeline: Option<String>,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    /// Per model and axis, the most scans first.
+    pub axes: Vec<AxisOfRun>,
+    /// The datasets holding its scans, the most first.
+    pub datasets: Vec<String>,
+    /// The same three counts as each axis's, of distinct scans over every
+    /// axis together.
+    pub staged: i64,
+    pub below: i64,
+    pub asked: i64,
+    /// Every scan it waits on, each once: a scan staged on one axis and
+    /// below on another is one scan.
+    pub scans: i64,
+}
+
+impl RunStanding {
+    pub fn as_json(&self) -> Value {
+        // the run's model is the one with the most scans; each axis names
+        // its own, where a run proposed with more than one
+        let model = self
+            .axes
+            .first()
+            .map(|a| json!({"id": a.model.id, "label": a.model.label()}));
+        json!({
+            "run": self.run,
+            "pipeline": self.pipeline,
+            "model": model,
+            "axes": self.axes.iter().map(AxisOfRun::as_json).collect::<Vec<_>>(),
+            "datasets": self.datasets,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "staged": self.staged,
+            "below": self.below,
+            "asked": self.asked,
+            "scans": self.scans,
+        })
+    }
+}
+
+/// A dataset whose scans models' proposals still wait on (review round,
+/// 2026-12-10), with the run's counts over every model and axis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DatasetStanding {
+    pub name: String,
+    pub staged: i64,
+    pub below: i64,
+    pub asked: i64,
+    /// Every scan of it that waits, each once whatever it waits for: what
+    /// Review's dataset choice and the dataset's page count.
+    pub scans: i64,
+}
+
+impl DatasetStanding {
+    pub fn as_json(&self) -> Value {
+        json!({"name": self.name, "staged": self.staged, "below": self.below, "asked": self.asked, "scans": self.scans})
+    }
+}
+
+/// What a waiting item holds now, as the runs and the datasets count it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Now {
+    /// Staged, its decision still staged: the commit's.
+    Staged,
+    /// Open, asked by no open campaign.
+    Below,
+    /// Open, asked by an open campaign.
+    Asked,
+}
+
+/// The conditions on a member `m` of an item an open campaign asks, and of
+/// one none asks.
+fn asked_sql(asked: &[i64]) -> (String, String) {
+    if asked.is_empty() {
+        return ("1 = 0".into(), "1 = 1".into());
+    }
+    let list = in_list(asked);
+    (
+        format!("m.item_id IN ({list})"),
+        format!("m.item_id NOT IN ({list})"),
+    )
+}
+
+/// The three counts of distinct scans, staged, below and asked, and a
+/// fourth, every scan any of the three holds, each once, as the columns of
+/// a query over members `m` of items `i`.
+fn distinct_columns(asked: &[i64]) -> String {
+    let (is_asked, not_asked) = asked_sql(asked);
+    format!(
+        "COUNT(DISTINCT CASE WHEN i.status = 'staged' THEN m.stack_id END), \
+         COUNT(DISTINCT CASE WHEN i.status = 'open' AND m.decided_at IS NULL AND {not_asked} THEN m.stack_id END), \
+         COUNT(DISTINCT CASE WHEN i.status = 'open' AND m.decided_at IS NULL AND {is_asked} THEN m.stack_id END), \
+         COUNT(DISTINCT CASE WHEN i.status = 'staged' OR (i.status = 'open' AND m.decided_at IS NULL) THEN m.stack_id END)"
+    )
+}
+
+/// Which dataset, by its place in `datasets`, the `source` row `ss` is of,
+/// -1 for none; none where no dataset holds a row.
+fn dataset_case(datasets: &[crate::place::DatasetSources]) -> Option<String> {
+    let mut out = String::from("CASE");
+    let mut any = false;
+    for (i, d) in datasets.iter().enumerate() {
+        if d.sources.is_empty() {
+            continue;
+        }
+        any = true;
+        out.push_str(&format!(
+            " WHEN ss.source_id IN ({}) THEN {i}",
+            in_list(&d.sources)
+        ));
+    }
+    out.push_str(" ELSE -1 END");
+    any.then_some(out)
+}
+
+/// Every run that holds model proposals still open or staged, newest first,
+/// and every dataset whose scans they wait on, the most first (review round,
+/// 2026-12-10): both whole whatever a door is narrowed to, so the page's
+/// list of runs and its choice of datasets are always whole. A run's and a
+/// dataset's counts are of distinct scans over every model and axis,
+/// counted in the query; an axis's are its items' members. A dataset is
+/// the registry's (`crate::place::dataset_sources`), each `source` row of
+/// one dataset at most.
+pub fn by_run_and_dataset(
+    registry: &mut Registry,
+) -> Result<(Vec<RunStanding>, Vec<DatasetStanding>), Error> {
+    let store = registry.store();
+    let whole = Within::default();
+    let items = waiting(store, None, &whole)?;
+    if items.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let ids: Vec<i64> = items.iter().map(|w| w.id).collect();
+    let members = member_counts(store, &ids, &whole)?;
+    let asked_by = asked_items(store)?;
+    let decisions: Vec<i64> = items
+        .iter()
+        .filter(|w| w.staged)
+        .filter_map(|w| w.decision)
+        .collect();
+    let staged_at = still_staged(store, &decisions)?;
+    // what each item holds now; one that waits for nothing is left out
+    let mut now: BTreeMap<i64, Now> = BTreeMap::new();
+    for w in &items {
+        let (_, open) = members.get(&w.id).copied().unwrap_or((0, 0));
+        let n = if w.staged {
+            if !w.decision.is_some_and(|d| staged_at.contains_key(&d)) {
+                continue;
+            }
+            Now::Staged
+        } else if open == 0 {
+            continue;
+        } else if asked_by.contains_key(&w.id) {
+            Now::Asked
+        } else {
+            Now::Below
+        };
+        now.insert(w.id, n);
+    }
+    let asked: Vec<i64> = now
+        .iter()
+        .filter(|(_, n)| **n == Now::Asked)
+        .map(|(id, _)| *id)
+        .collect();
+    // each run's items, each with its model and axis, and its counts per
+    // model and axis
+    type ModelAxis = (i64, String);
+    let mut per_run: BTreeMap<i64, BTreeMap<ModelAxis, AxisOfRun>> = BTreeMap::new();
+    let mut run_items: BTreeMap<i64, Vec<(i64, ModelAxis)>> = BTreeMap::new();
+    let mut models: BTreeMap<i64, Option<Model>> = BTreeMap::new();
+    for w in &items {
+        let (Some(run), Some(n)) = (w.run, now.get(&w.id)) else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(e) = models.entry(w.model) {
+            e.insert(model::get(store, w.model)?);
+        }
+        let Some(Some(m)) = models.get(&w.model) else {
+            continue;
+        };
+        let (all, open) = members.get(&w.id).copied().unwrap_or((0, 0));
+        let line = per_run
+            .entry(run)
+            .or_default()
+            .entry((w.model, w.axis.clone()))
+            .or_insert_with(|| AxisOfRun {
+                model: m.clone(),
+                axis: w.axis.clone(),
+                threshold: None,
+                staged: 0,
+                below: 0,
+                asked: 0,
+            });
+        match n {
+            Now::Staged => line.staged += all,
+            Now::Below => line.below += open,
+            Now::Asked => line.asked += open,
+        }
+        if let Some(t) = w.threshold {
+            line.threshold = Some(line.threshold.map_or(t, |have| have.min(t)));
+        }
+        run_items
+            .entry(run)
+            .or_default()
+            .push((w.id, (w.model, w.axis.clone())));
+    }
+    // the datasets each item's scans are of, and each dataset's distinct
+    // scans, each read once over every item
+    let datasets = crate::place::dataset_sources(store)?;
+    let case = dataset_case(&datasets);
+    let mut in_dataset: BTreeMap<(i64, usize), (i64, i64)> = BTreeMap::new();
+    let mut by_dataset: Vec<DatasetStanding> = Vec::new();
+    let counted: Vec<i64> = now.keys().copied().collect();
+    if let Some(case) = &case {
+        for chunk in counted.chunks(500) {
+            let sql = format!(
+                "SELECT m.item_id, {case}, COUNT(DISTINCT m.stack_id), \
+                 COUNT(DISTINCT CASE WHEN m.decided_at IS NULL THEN m.stack_id END) \
+                 FROM {} m JOIN {} ss ON ss.stack_id = m.stack_id \
+                 WHERE m.item_id IN ({}) GROUP BY m.item_id, {case}",
+                store.qualified("review_member"),
+                store.qualified("source_stack"),
+                in_list(chunk),
+            );
+            for r in store.query(&sql, &[])? {
+                if let Ok(d) = usize::try_from(r.int(1)?) {
+                    in_dataset.insert((r.int(0)?, d), (r.int(2)?, r.int(3)?));
+                }
+            }
+        }
+        let sql = format!(
+            "SELECT {case}, {} FROM {} m JOIN {} i ON i.id = m.item_id \
+             JOIN {} ss ON ss.stack_id = m.stack_id WHERE m.item_id IN ({}) GROUP BY {case}",
+            distinct_columns(&asked),
+            store.qualified("review_member"),
+            store.qualified("review_item"),
+            store.qualified("source_stack"),
+            in_list(&counted),
+        );
+        for r in store.query(&sql, &[])? {
+            let Ok(d) = usize::try_from(r.int(0)?) else {
+                continue;
+            };
+            let (staged, below, asked, scans) = (r.int(1)?, r.int(2)?, r.int(3)?, r.int(4)?);
+            if scans > 0
+                && let Some(ds) = datasets.get(d)
+            {
+                by_dataset.push(DatasetStanding {
+                    name: ds.name.clone(),
+                    staged,
+                    below,
+                    asked,
+                    scans,
+                });
+            }
+        }
+    }
+    by_dataset.sort_by(|a, b| b.scans.cmp(&a.scans).then_with(|| a.name.cmp(&b.name)));
+    let mut out: Vec<RunStanding> = Vec::new();
+    for (run, lines) in per_run {
+        let mut axes: Vec<AxisOfRun> = lines.into_values().collect();
+        axes.sort_by(|a, b| {
+            b.scans()
+                .cmp(&a.scans())
+                .then_with(|| a.axis.cmp(&b.axis))
+                .then_with(|| a.model.id.cmp(&b.model.id))
+        });
+        let of_run = run_items.remove(&run).unwrap_or_default();
+        let ids: Vec<i64> = of_run.iter().map(|(id, _)| *id).collect();
+        // one model on one axis holds a scan once; over several, a scan
+        // two axes propose on is counted once
+        let (staged, below, asked_n, scans) = match axes.as_slice() {
+            [one] => (one.staged, one.below, one.asked, one.scans()),
+            _ => {
+                let sql = format!(
+                    "SELECT {} FROM {} m JOIN {} i ON i.id = m.item_id WHERE m.item_id IN ({})",
+                    distinct_columns(&asked),
+                    store.qualified("review_member"),
+                    store.qualified("review_item"),
+                    in_list(&ids),
+                );
+                match store.query_opt(&sql, &[])? {
+                    Some(r) => (r.int(0)?, r.int(1)?, r.int(2)?, r.int(3)?),
+                    None => (0, 0, 0, 0),
+                }
+            }
+        };
+        if scans == 0 {
+            continue;
+        }
+        // the datasets holding its scans, the most first: per dataset, the
+        // most scans of any one model and axis of the run
+        let mut held: BTreeMap<(usize, ModelAxis), i64> = BTreeMap::new();
+        for (id, key) in &of_run {
+            let Some(n) = now.get(id) else {
+                continue;
+            };
+            for d in 0..datasets.len() {
+                if let Some((all, open)) = in_dataset.get(&(*id, d)) {
+                    let k = if *n == Now::Staged { *all } else { *open };
+                    *held.entry((d, key.clone())).or_default() += k;
+                }
+            }
+        }
+        let mut most: BTreeMap<usize, i64> = BTreeMap::new();
+        for ((d, _), k) in held {
+            let m = most.entry(d).or_default();
+            *m = (*m).max(k);
+        }
+        let mut named: Vec<(String, i64)> = most
+            .into_iter()
+            .filter(|(_, k)| *k > 0)
+            .filter_map(|(d, k)| datasets.get(d).map(|ds| (ds.name.clone(), k)))
+            .collect();
+        named.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let row = crate::pipeline::run(store, run)?;
+        let pipeline = match &row {
+            Some(r) => crate::pipeline::get(store, r.pipeline_id)?.map(|p| p.label()),
+            None => None,
+        };
+        out.push(RunStanding {
+            run,
+            pipeline,
+            started_at: row.as_ref().map(|r| r.started_at.clone()),
+            finished_at: row.as_ref().and_then(|r| r.finished_at.clone()),
+            axes,
+            datasets: named.into_iter().map(|(n, _)| n).collect(),
+            staged,
+            below,
+            asked: asked_n,
+            scans,
+        });
+    }
+    // newest first: a run's id grows with the time it was made
+    out.sort_by_key(|r| std::cmp::Reverse(r.run));
+    Ok((out, by_dataset))
 }
 
 /// The pace a person answers the axis at (UX round 5, 2026-11-08): the
@@ -1748,27 +2237,46 @@ pub fn campaign_of_rest(
     registry: &mut Registry,
     r: &RestCampaign<'_>,
 ) -> Result<MadeRest, crate::campaign::Error> {
+    campaign_of_rest_within(registry, r, &Within::default())
+}
+
+/// [`campaign_of_rest`] of the scans within a run, a dataset or both
+/// (review round, 2026-12-10): the run's items only, and of each item only
+/// the scans the dataset holds. An item a campaign adopts is held by it
+/// whole while it is open, as every adopted item is, so its scans outside
+/// the dataset wait for the campaign's close before another move takes
+/// them.
+pub fn campaign_of_rest_within(
+    registry: &mut Registry,
+    r: &RestCampaign<'_>,
+    within: &Within,
+) -> Result<MadeRest, crate::campaign::Error> {
     use crate::campaign::{self as c, Error as CErr};
     let m = model::resolve(registry.store(), r.model)?
         .ok_or_else(|| CErr::NotFound(format!("no registered model answers to {}", r.model)))?;
     let store = registry.store();
     let asked_by = c::held_review_items(store)?;
-    let mut items: Vec<Waiting> = waiting(store, Some(r.axis))?
+    let mut items: Vec<Waiting> = waiting(store, Some(r.axis), within)?
         .into_iter()
         .filter(|w| !w.staged && w.model == m.id && !asked_by.contains_key(&w.id))
         .collect();
-    if items.is_empty() {
-        return Err(CErr::Refused(format!(
-            "nothing {} proposed on {} waits below its threshold outside a campaign",
-            m.label(),
-            r.axis
-        )));
-    }
     // UX round 5: in the order asked, up to the limit of scans; the scans
     // not decided yet of each item are what the campaign asks
     let every: Vec<i64> = items.iter().map(|w| w.id).collect();
-    let open_of = member_counts(store, &every)?;
+    let open_of = member_counts(store, &every, within)?;
     let open = |w: &Waiting| open_of.get(&w.id).map_or(0, |(_, open)| *open);
+    // within a dataset, an item none of whose scans it holds asks nothing
+    if within.dataset.is_some() {
+        items.retain(|w| open(w) > 0);
+    }
+    if items.is_empty() {
+        return Err(CErr::Refused(format!(
+            "nothing {} proposed on {}{} waits below its threshold outside a campaign",
+            m.label(),
+            r.axis,
+            within.words("from", "in"),
+        )));
+    }
     let sure = |w: &Waiting| {
         w.evidence["confidence"]
             .as_f64()
@@ -1821,10 +2329,11 @@ pub fn campaign_of_rest(
     let mut rows: Vec<crate::suggestion::Given> = Vec::new();
     for chunk in adopted.chunks(500) {
         let sql = format!(
-            "SELECT item_id, stack_id, {} FROM {} WHERE item_id IN ({}) AND decided_at IS NULL ORDER BY item_id, stack_id",
+            "SELECT item_id, stack_id, {} FROM {} WHERE item_id IN ({}) AND decided_at IS NULL{} ORDER BY item_id, stack_id",
             d.text_of(t.column("evidence").expect("evidence")),
             store.qualified("review_member"),
-            in_list(chunk)
+            in_list(chunk),
+            within.stacks_sql(store, "stack_id"),
         );
         for row in store.query(&sql, &[])? {
             let ev: Value = row
@@ -1880,23 +2389,41 @@ pub fn campaign_of_rest(
                 v
             });
     let source_words = format!(
-        "{label}'s proposals on {} below its threshold, run(s) {}",
+        "{label}'s proposals on {} below its threshold, run(s) {}{}",
         r.axis,
         runs.iter()
             .map(i64::to_string)
             .collect::<Vec<_>>()
-            .join(", ")
+            .join(", "),
+        within
+            .dataset
+            .as_ref()
+            .map(|d| format!(", in dataset {}", d.name))
+            .unwrap_or_default(),
     );
     let adjudication = json!({"when": "never", "metric": "exact"});
+    let mut source = json!({
+        "model": m.id, "label": label, "axis": r.axis, "items": adopted,
+        "runs": runs, "thresholds": thresholds,
+    });
+    // within a dataset, an adopted group is asked only on the scans it holds
+    let items = match &within.dataset {
+        Some(_) => c::Items::ReviewOn(
+            adopted.clone(),
+            rows.iter().filter_map(|g| g.stack).collect(),
+        ),
+        None => c::Items::Review(adopted.clone()),
+    };
+    if !within.is_whole() {
+        source["run"] = json!(within.run);
+        source["dataset"] = json!(within.dataset.as_ref().map(|d| d.name.as_str()));
+    }
     let new = c::New {
         name: &name,
         owner: r.owner,
         question: r.question,
-        source: json!({"proposals": {
-            "model": m.id, "label": label, "axis": r.axis, "items": adopted,
-            "runs": runs, "thresholds": thresholds,
-        }}),
-        items: c::Items::Review(adopted.clone()),
+        source: json!({ "proposals": source }),
+        items,
         handle_id: None,
         content_hash: None,
         pack_version: r.pack_version,
