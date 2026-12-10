@@ -2,6 +2,20 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [Unreleased]
+
+### Added
+
+- Every proposals door takes `run` (a pipeline run's id) and `dataset` (a dataset's name), alone or together, and reads, counts and writes only within them: `GET /api/review/proposals`, `GET /api/review/proposals/scans`, `POST /api/review/proposals/accept`, `POST /api/review/proposals/accept-band` and `POST /api/review/proposals/campaign`, and the commit by filter, `POST /api/decisions/commit`, which commits only the decisions staged on the run's items and only on the scans the dataset holds. The filters are conditions in the query. An unknown run answers 404 `no pipeline run 999`, an unknown dataset 404 `no dataset study-x`; a known one that holds no proposals answers an empty result. Each answer says its `filter`.
+- The standing (`GET /api/review/proposals`) lists every run that holds proposals still open or staged, newest first (`by_run`): its pipeline, model, start and end, its counts per model and axis, the datasets holding its scans, and its staged, below and asked scans counted once over every axis. Beside it, every dataset the proposals wait on (`by_dataset`). Both are whole whatever the filter, so a page can draw one card per run.
+- Within a run or a dataset the band accept takes no `value`: the band holds every value the model proposes there, and each scan is accepted as the value proposed for it. The job's name says the band and the filter (`accept bp-head@1's body_part at or above 0.800 from run 222 (by cleo@lab)`), and the answer and the job's result say the scans per value (`values`).
+- A campaign of a model's proposals within a dataset asks only the scans the dataset holds; the group it takes them from is held by the campaign whole while it is open, as every group a campaign takes is.
+- `nils review proposals`, `proposals-scans`, `proposals-accept`, `proposals-accept-band`, `proposals-campaign` and `nils review commit` take `--run N` and `--dataset NAME`; `proposals-accept-band` needs no `--value` with either. `nils review proposals` lists the runs after the rows.
+
+### Changed
+
+- A band accept's decisions name the band, and the filter where one was given, after the model's value, probability and run: `accepted bp-head@1's neck at 0.812 (run 222); band at or above 0.800 for run 222`.
+
 ## [1.0.0-beta.29] - 2026-12-09
 
 The twenty-ninth engine beta: a model image built again carries a new version, and a run that the software place refuses says why and what to do. The MRI pack is unchanged.
