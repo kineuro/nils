@@ -2009,9 +2009,9 @@ fn a_scan_staged_on_one_axis_and_below_on_another_waits_as_one_scan_on_postgres_
     on_postgres(SCHEMA_ONCE, once);
 }
 
-/// The review round's dataset choice showed study-fresh 44 for a dataset
-/// of 28 scans: every scan's body region staged and 16 of the same scans'
-/// body part below, the two counts added. `scans` counts each once.
+/// The dataset choice once added a dataset's staged and below counts, so a
+/// scan whose body region was staged and whose body part was below counted
+/// twice. `scans` counts each once.
 fn once(dsn: Option<&str>, schema: &str) {
     let r = two_runs(dsn, schema);
     let [_, _, run3] = r.run;
