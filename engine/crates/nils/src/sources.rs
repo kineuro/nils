@@ -354,7 +354,10 @@ pub fn answer(
         };
         let mut doc = laid(p, ids.len(), answer.value.as_deref());
         // the kept counts hold the newest RECENT digests in full, newest first
-        if let Some(shown) = doc["digests"]["recent"].as_array_mut() {
+        if let Some(shown) = doc["digests"]
+            .get_mut("recent")
+            .and_then(Value::as_array_mut)
+        {
             shown.truncate(recent);
         }
         doc["counted"] = json!(answer.value.is_some());
@@ -448,6 +451,10 @@ fn laid(p: &Place, roots: usize, counts: Option<&Value>) -> Value {
     }
     doc["roots"] = json!(roots);
     let Some(counts) = counts else {
+        // 2026-12-10: while its first count runs a dataset has no digests
+        // counted, and `recent` is an empty list, never null (the desk reads
+        // it with `some`)
+        doc["digests"] = json!({"recent": []});
         return doc;
     };
     doc["held"] = counts["held"].clone();
@@ -973,6 +980,20 @@ mod tests {
         }
         m.settled();
         assert_eq!(m.reads(), 5, "one count for six requests");
+    }
+
+    /// 2026-12-10: a dataset whose first count runs has no digests counted,
+    /// and the list of its recent ones is empty, never null.
+    #[test]
+    fn recent_is_an_empty_list_never_null_while_a_first_count_runs() {
+        let _one_at_a_time = KEPT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = made_up("sources-recent-counting");
+        let pending = super::answer(&mut m.registry, 12, true, false).unwrap();
+        let source = &pending["sources"][0];
+        assert_eq!(source["counted"], false, "{source}");
+        assert_eq!(source["counting"], true, "{source}");
+        assert_eq!(source["digests"]["recent"], json!([]), "{source}");
+        m.settled();
     }
 
     /// 2026-11-12: the counts outlive a start of the engine, kept in the
