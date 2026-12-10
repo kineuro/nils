@@ -1788,9 +1788,14 @@ struct PickArgs {
     /// step a sort ends with
     #[arg(long = "after-sort", value_name = "JOB", conflicts_with_all = ["subject", "cohort", "dataset"])]
     after_sort: Option<i64>,
+    /// Decide the occasions of the subjects of the stacks the re-sort that
+    /// was this job sorted again, but those of a dataset whose picks are
+    /// off: the pipeline step a re-sort of committed decisions ends with
+    #[arg(long = "after-resort", value_name = "JOB", conflicts_with_all = ["subject", "cohort", "dataset", "after_sort"])]
+    after_resort: Option<i64>,
     /// Decide the cohort's or the dataset's picks with its own saved rules
     /// alone, and nothing of the pack's: the run saving rules queues
-    #[arg(long = "own-rules", conflicts_with_all = ["subject", "after_sort"])]
+    #[arg(long = "own-rules", conflicts_with_all = ["subject", "after_sort", "after_resort"])]
     own_rules: bool,
     /// Machine-readable output
     #[arg(long)]
@@ -10870,7 +10875,7 @@ fn pick_run(home: &Home, args: PickArgs) -> Result<(), Exit> {
     if pack.picks.is_empty() {
         // record 55 H2 (round 4): the step after a sort with a pack that
         // picks nothing has nothing to do, which is not a failure
-        if args.after_sort.is_some() {
+        if args.after_sort.is_some() || args.after_resort.is_some() {
             println!(
                 "{} declares no picks, so there is nothing to choose",
                 pack.id()
@@ -10905,6 +10910,22 @@ fn pick_run(home: &Home, args: PickArgs) -> Result<(), Exit> {
                 .map_err(|e| fail(e.to_string()))?;
             Some(nils_classify::picking::Only {
                 label: format!("sort:{job}"),
+                subjects: sorted.subjects,
+                datasets: sorted.datasets,
+            })
+        }
+        // 2026-12-10: the subjects a re-sort sorted again, as the step after
+        // it (the sorts it ran are kept in its result)
+        _ if args.after_resort.is_some() => {
+            let job = args.after_resort.unwrap_or_default();
+            let ran = nils_registry::job::show(registry.store(), job)
+                .map_err(|e| fail(e.to_string()))?
+                .ok_or_else(|| usage(format!("no job {job}")))?;
+            let sorts = crate::pick_after::resort_jobs(ran.result.as_ref());
+            let sorted = crate::pick_after::sorted_by_jobs(registry.store(), &sorts)
+                .map_err(|e| fail(e.to_string()))?;
+            Some(nils_classify::picking::Only {
+                label: crate::pick_after::resort_name(job),
                 subjects: sorted.subjects,
                 datasets: sorted.datasets,
             })

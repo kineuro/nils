@@ -302,7 +302,14 @@ pub(crate) fn continue_chain(store: &mut Store, job: &Job) -> Result<Option<i64>
     let mut then = job.then();
     // record 55 H2 (round 4): a sort ends with picking main scans for the
     // subjects it judged, a pipeline step of its own
+    //
+    // 2026-12-10: so does a re-sort, which puts a person's decision in
+    // force; that pick is what the decision brings with it, so it is queued
+    // under the person who decided, whatever grants the re-sort recorded
+    // (the commit doors record none), and named for the re-sort
+    let mut after_resort = false;
     if let Some(step) = crate::pick_after::step_after(store, job) {
+        after_resort = job.kind == nils_registry::job::RESORT;
         then.insert(0, step);
     }
     // Wave 7a (2026-10-10): a read that added, changed and removed nothing
@@ -330,6 +337,7 @@ pub(crate) fn continue_chain(store: &mut Store, job: &Job) -> Result<Option<i64>
     let next = then.remove(0);
     let access = recorded_access(job);
     let why = match crate::serve::verb_needs(&next) {
+        _ if after_resort => None,
         None => Some(format!(
             "{} is not a verb the chain queues",
             next.first().map(String::as_str).unwrap_or("")
@@ -367,7 +375,12 @@ pub(crate) fn continue_chain(store: &mut Store, job: &Job) -> Result<Option<i64>
         "then": then,
         "chain_before": job.id,
     });
-    let id = job::enqueue_with(store, &next, job.name.as_deref(), job.principal(), extra)
+    let name = if after_resort {
+        Some(crate::pick_after::resort_name(job.id))
+    } else {
+        job.name.clone()
+    };
+    let id = job::enqueue_with(store, &next, name.as_deref(), job.principal(), extra)
         .map_err(|e| e.to_string())?;
     job::set_arg(store, job.id, "chain_after", json!(id)).map_err(|e| e.to_string())?;
     Ok(Some(id))

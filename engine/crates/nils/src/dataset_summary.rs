@@ -411,7 +411,8 @@ fn jobs_with(
             || linked(j.args["chain_before"].as_i64())
             || linked(j.args["after"].as_i64())
             || linked(flag_id(&w, "--classified"))
-            || linked(flag_id(&w, "--after-sort"));
+            || linked(flag_id(&w, "--after-sort"))
+            || linked(flag_id(&w, "--after-resort"));
         if mine {
             related.insert(j.id);
             out.push(j);

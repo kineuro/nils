@@ -35,22 +35,35 @@ pub(crate) struct Sorted {
 
 /// What the sort that was job `job_id` judged, as [`Sorted`].
 pub(crate) fn sorted_by(store: &mut Store, job_id: i64) -> Result<Sorted, StoreError> {
-    let sql = format!(
-        "SELECT DISTINCT se.subject_id, b.source_id FROM {} cl \
-         JOIN {} x ON x.id = cl.stack_id JOIN {} se ON se.id = x.series_id \
-         JOIN {} b ON b.id = x.first_batch_id \
-         WHERE cl.job_id = {} AND se.subject_id IS NOT NULL",
-        store.qualified("classification"),
-        store.qualified("stack"),
-        store.qualified("series"),
-        store.qualified("ingest_batch"),
-        store.dialect().param(1, Type::Int)
-    );
-    let rows: Vec<(i64, i64)> = store
-        .query(&sql, &[Param::Int(job_id)])?
-        .iter()
-        .map(|r| Ok((r.int(0)?, r.int(1)?)))
-        .collect::<Result<_, StoreError>>()?;
+    sorted_by_jobs(store, &[job_id])
+}
+
+/// What the sorts of these jobs judged, together, as [`Sorted`]: the one
+/// sort of a `classify` job, or the sorts a re-sort ran.
+pub(crate) fn sorted_by_jobs(store: &mut Store, job_ids: &[i64]) -> Result<Sorted, StoreError> {
+    let mut rows: Vec<(i64, i64)> = Vec::new();
+    for chunk in job_ids.chunks(500) {
+        let sql = format!(
+            "SELECT DISTINCT se.subject_id, b.source_id FROM {} cl \
+             JOIN {} x ON x.id = cl.stack_id JOIN {} se ON se.id = x.series_id \
+             JOIN {} b ON b.id = x.first_batch_id \
+             WHERE cl.job_id IN ({}) AND se.subject_id IS NOT NULL",
+            store.qualified("classification"),
+            store.qualified("stack"),
+            store.qualified("series"),
+            store.qualified("ingest_batch"),
+            chunk
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        for r in store.query(&sql, &[])? {
+            rows.push((r.int(0)?, r.int(1)?));
+        }
+    }
+    rows.sort_unstable();
+    rows.dedup();
     let mut out = Sorted::default();
     if rows.is_empty() {
         return Ok(out);
@@ -84,11 +97,129 @@ pub(crate) fn sorted_by(store: &mut Store, job_id: i64) -> Result<Sorted, StoreE
     Ok(out)
 }
 
+/// The sorts a re-sort ran: the ids its result keeps as `jobs` (a campaign's
+/// close keeps the re-sort's document under `resort`).
+pub(crate) fn resort_jobs(result: Option<&Value>) -> Vec<i64> {
+    let Some(result) = result else {
+        return Vec::new();
+    };
+    let list = if result["jobs"].is_array() {
+        &result["jobs"]
+    } else {
+        &result["resort"]["jobs"]
+    };
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_i64)
+        .collect()
+}
+
+/// The pack most of these sorts' scans were judged by: the one the pick
+/// run after a re-sort picks with (a re-sort sorts each scan by the pack it
+/// was last sorted with, and a pick run takes one).
+fn pack_of_sorts(store: &mut Store, job_ids: &[i64]) -> Result<Option<String>, StoreError> {
+    let mut count: BTreeMap<String, i64> = BTreeMap::new();
+    for chunk in job_ids.chunks(500) {
+        let sql = format!(
+            "SELECT pack, COUNT(*) FROM {} WHERE job_id IN ({}) GROUP BY pack",
+            store.qualified("classification"),
+            chunk
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        for r in store.query(&sql, &[])? {
+            *count.entry(r.text(0)?.to_string()).or_insert(0) += r.int(1)?;
+        }
+    }
+    Ok(count
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(pack, _)| pack))
+}
+
+/// The pick run a re-sort that ended done is followed by (2026-12-10): a
+/// decision is put in force by a re-sort, and a scan whose body part a
+/// person moved off the brain must stop being a main scan, so the subjects
+/// of the stacks the re-sort sorted are picked again, as after a sort:
+/// `pick run --after-resort JOB` with the pack the scans were sorted with
+/// (and the pack directory the re-sort's command line named). Nothing for a
+/// re-sort that sorted nothing or only the stacks of datasets whose picks
+/// are off, for a pack that picks nothing, and for a chain that names its
+/// own pick run. `job_id` is the job whose result keeps the sorts; `words`
+/// the command line that carried the pack directory.
+pub(crate) fn resort_step(
+    store: &mut Store,
+    job_id: i64,
+    result: Option<&Value>,
+    words: &[String],
+    then: &[Vec<String>],
+) -> Option<Vec<String>> {
+    if then
+        .iter()
+        .any(|step| step.first().map(String::as_str) == Some("pick"))
+    {
+        return None;
+    }
+    let sorts = resort_jobs(result);
+    if sorts.is_empty() {
+        return None;
+    }
+    let sorted = match sorted_by_jobs(store, &sorts) {
+        Ok(sorted) => sorted,
+        Err(e) => {
+            eprintln!(
+                "nils: job {job_id}: the stacks it sorted were not read, so no pick follows it: {e}"
+            );
+            return None;
+        }
+    };
+    if sorted.subjects.is_empty() {
+        return None;
+    }
+    let pack = match pack_of_sorts(store, &sorts) {
+        Ok(Some(pack)) => pack,
+        _ => return None,
+    };
+    let mut step = vec![
+        "pick".to_string(),
+        "run".to_string(),
+        "--after-resort".to_string(),
+        job_id.to_string(),
+        "--pack".to_string(),
+        pack.clone(),
+    ];
+    let mut dir: Option<&String> = None;
+    let mut rest = words.iter();
+    while let Some(w) = rest.next() {
+        if w == "--pack-dir" {
+            dir = rest.next();
+        }
+    }
+    if let Some(dir) = dir {
+        if !crate::chain::pack_has_picks(Some(std::path::Path::new(dir)), &pack) {
+            return None;
+        }
+        step.extend(["--pack-dir".to_string(), dir.clone()]);
+    }
+    Some(step)
+}
+
+/// The name of a pick run that follows a re-sort.
+pub(crate) fn resort_name(job_id: i64) -> String {
+    format!("pick after re-sort, job {job_id}")
+}
+
 /// The pick run a sort that ended done is followed by, when there is one:
 /// `pick run --after-sort JOB` with the sort's own pack (and pack
 /// directory, where its command line named one).
 pub(crate) fn step_after(store: &mut Store, job: &Job) -> Option<Vec<String>> {
     let words = job.queued()?;
+    if job.kind == job::RESORT {
+        return resort_step(store, job.id, job.result.as_ref(), &words, &job.then());
+    }
     if job.kind != "classify" || words.first().map(String::as_str) != Some("classify") {
         return None;
     }

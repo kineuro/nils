@@ -5916,6 +5916,31 @@ fn run_close(
     let _ = nils_registry::job::set_result(registry.store(), job, &doc);
     let _ =
         nils_registry::job::finish(registry.store(), job, nils_registry::job::State::Done, None);
+    // 2026-12-10: and the main scans of the subjects it sorted are picked
+    // again, as after a re-sort job (a body part a close decided may move a
+    // scan off the brain)
+    if doc["resort"]["state"] == "done" {
+        let mut words = vec!["campaign".to_string(), "close".to_string()];
+        if let Some(dir) = &run.pack_dir {
+            words.extend(["--pack-dir".to_string(), dir.display().to_string()]);
+        }
+        if let Some(step) = crate::pick_after::resort_step(
+            registry.store(),
+            job,
+            Some(&doc),
+            &words,
+            &[],
+        ) && nils_registry::job::enqueue(
+            registry.store(),
+            &step,
+            Some(&crate::pick_after::resort_name(job)),
+            Some(&run.principal),
+        )
+        .is_ok()
+        {
+            crate::worker::wake();
+        }
+    }
     Ok((closed, doc))
 }
 
