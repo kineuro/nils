@@ -2048,13 +2048,13 @@ enum ReviewCommand {
     Decide(DecideArgs),
     /// Put staged decisions in force: one by id, every one with --all, or
     /// the part a filter names (--min-confidence, --campaign, --model,
-    /// --axis with --from and --to, --stacks), leaving the rest staged.
-    /// Refused when the registry moved on since they were staged, unless
-    /// --anyway
+    /// --axis with --from and --to, --stacks, --run, --dataset), leaving
+    /// the rest staged. Refused when the registry moved on since they were
+    /// staged, unless --anyway
     Commit {
         /// The decision to commit
         id: Option<i64>,
-        #[arg(long, conflicts_with_all = ["min_confidence", "campaign", "model", "axis", "from", "to", "stacks"])]
+        #[arg(long, conflicts_with_all = ["min_confidence", "campaign", "model", "axis", "from", "to", "stacks", "run", "dataset"])]
         all: bool,
         /// Only decisions this registered model authored: its id, its
         /// digest or name@version (record 45)
@@ -2075,6 +2075,14 @@ enum ReviewCommand {
         /// is split to the ones it reaches
         #[arg(long, value_name = "IDS", value_delimiter = ',', conflicts_with = "id")]
         stacks: Option<Vec<i64>>,
+        /// Only the decisions staged on the review items this pipeline run
+        /// made, as its proposals card commits them
+        #[arg(long, value_name = "N", conflicts_with = "id")]
+        run: Option<i64>,
+        /// Only on the scans this dataset holds; a group's decision is split
+        /// to the ones it reaches
+        #[arg(long, value_name = "NAME", conflicts_with = "id")]
+        dataset: Option<String>,
         /// The pack whose names of the axis's values --from and --to are
         /// read in (identity or label alike)
         #[arg(long, default_value = "mri")]
@@ -2104,8 +2112,16 @@ enum ReviewCommand {
     /// What models proposed that still waits, per model and axis: the
     /// scans at or above its threshold that `commit --model M --axis A`
     /// puts in force, and the ones below it that `proposals-campaign` asks
-    /// (counts only)
+    /// (counts only); then every run that holds proposals still waiting,
+    /// newest first. --run and --dataset narrow the rows; the runs are
+    /// always listed whole
     Proposals {
+        /// Only what this pipeline run proposed
+        #[arg(long, value_name = "N")]
+        run: Option<i64>,
+        /// Only the scans this dataset holds
+        #[arg(long, value_name = "NAME")]
+        dataset: Option<String>,
         /// Machine-readable output
         #[arg(long)]
         json: bool,
@@ -2135,6 +2151,13 @@ enum ReviewCommand {
         /// The seed of a random order; made when not given
         #[arg(long, value_name = "SEED")]
         seed: Option<u64>,
+        /// Only what this pipeline run proposed
+        #[arg(long, value_name = "N")]
+        run: Option<i64>,
+        /// Only the scans this dataset holds; an item the campaign takes is
+        /// asked only on those
+        #[arg(long, value_name = "NAME")]
+        dataset: Option<String>,
         #[arg(long, value_name = "DIR")]
         pack_dir: Option<PathBuf>,
         #[arg(long, default_value = "mri")]
@@ -2163,6 +2186,12 @@ enum ReviewCommand {
         /// Only below this probability
         #[arg(long, value_name = "P")]
         max: Option<String>,
+        /// Only what this pipeline run proposed
+        #[arg(long, value_name = "N")]
+        run: Option<i64>,
+        /// Only the scans this dataset holds
+        #[arg(long, value_name = "NAME")]
+        dataset: Option<String>,
         #[arg(long, default_value_t = 1)]
         page: usize,
         /// Scans a page, 500 by default, 1000 at most
@@ -2192,6 +2221,12 @@ enum ReviewCommand {
         /// The band the page was read in: below this probability
         #[arg(long, value_name = "P")]
         max: Option<String>,
+        /// The run the page was read within
+        #[arg(long, value_name = "N")]
+        run: Option<i64>,
+        /// The dataset the page was read within
+        #[arg(long, value_name = "NAME")]
+        dataset: Option<String>,
         /// The scans the page showed, as ids joined by commas
         #[arg(long, value_name = "IDS", value_delimiter = ',')]
         seen: Vec<i64>,
@@ -2220,7 +2255,9 @@ enum ReviewCommand {
     /// value, without a look at each picture (UX round 6): the decisions
     /// written in chunks as a job with its progress, the scans set apart
     /// kept as proposals, the corrected ones given your value, and the
-    /// re-sort queued at the end; the worker's verb, and the keyboard's
+    /// re-sort queued at the end; the worker's verb, and the keyboard's.
+    /// Within --run or --dataset the band needs no --value: it holds every
+    /// value, and each scan is accepted as the value proposed for it
     ProposalsAcceptBand {
         /// The model: its id, its digest or name@version
         #[arg(long, value_name = "MODEL")]
@@ -2228,17 +2265,25 @@ enum ReviewCommand {
         /// The axis it proposed on
         #[arg(long, value_name = "AXIS")]
         axis: String,
-        /// The value proposed, which the accept writes
-        #[arg(long, value_name = "VALUE")]
-        value: String,
+        /// The value proposed, which the accept writes; needed unless
+        /// --run or --dataset is given
+        #[arg(long, value_name = "VALUE", required_unless_present_any = ["run", "dataset"])]
+        value: Option<String>,
         /// The band as the page shows it: at this probability or above
         #[arg(long, value_name = "P")]
         min: Option<String>,
         /// The band as the page shows it: below this probability
         #[arg(long, value_name = "P")]
         max: Option<String>,
-        /// The scans the page said the band holds for the value; refused
-        /// when the band holds another number now
+        /// Only what this pipeline run proposed
+        #[arg(long, value_name = "N")]
+        run: Option<i64>,
+        /// Only the scans this dataset holds
+        #[arg(long, value_name = "NAME")]
+        dataset: Option<String>,
+        /// The scans the page said the band holds for the value, or for
+        /// every value without --value; refused when the band holds
+        /// another number now
         #[arg(long, value_name = "N")]
         count: usize,
         /// The scans set apart, not written, as ids joined by commas
@@ -8106,8 +8151,13 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
         } => return review_asked(home, stack, &evidence, &pack, pack_dir),
         // UX round 1: what models proposed, per model and axis, and a
         // campaign of what one left below its threshold
-        ReviewCommand::Proposals { json } => {
-            return crate::proposal_doors::list_verb(&mut open(home)?, json);
+        ReviewCommand::Proposals { run, dataset, json } => {
+            return crate::proposal_doors::list_verb(
+                &mut open(home)?,
+                run,
+                dataset.as_deref(),
+                json,
+            );
         }
         ReviewCommand::ProposalsCampaign {
             model,
@@ -8116,6 +8166,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
             limit,
             order,
             seed,
+            run,
+            dataset,
             pack_dir,
             pack,
             json,
@@ -8129,6 +8181,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                 limit,
                 &order,
                 seed,
+                run,
+                dataset.as_deref(),
                 pack_dir,
                 &pack,
                 json,
@@ -8142,6 +8196,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
             value,
             min,
             max,
+            run,
+            dataset,
             page,
             size,
             json,
@@ -8153,6 +8209,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                 value.as_deref(),
                 min.as_deref(),
                 max.as_deref(),
+                run,
+                dataset.as_deref(),
                 page,
                 size,
                 json,
@@ -8164,6 +8222,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
             value,
             min,
             max,
+            run,
+            dataset,
             seen,
             except,
             correct,
@@ -8180,6 +8240,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                 &value,
                 min.as_deref(),
                 max.as_deref(),
+                run,
+                dataset.as_deref(),
                 seen,
                 except,
                 &correct,
@@ -8195,6 +8257,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
             value,
             min,
             max,
+            run,
+            dataset,
             count,
             except,
             correct,
@@ -8211,9 +8275,11 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                 crate::proposal_grid::BandArgs {
                     model: &model,
                     axis: &axis,
-                    value: &value,
+                    value: value.as_deref(),
                     min: min.as_deref(),
                     max: max.as_deref(),
+                    run,
+                    dataset: dataset.as_deref(),
                     count,
                     except,
                     correct: &correct,
@@ -8360,6 +8426,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
             from,
             to,
             stacks,
+            run,
+            dataset,
             pack,
             pack_dir,
             anyway,
@@ -8371,6 +8439,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                 || model.is_some()
                 || axis.is_some()
                 || stacks.is_some()
+                || run.is_some()
+                || dataset.is_some()
             {
                 let campaign = match campaign {
                     Some(w) => Some(
@@ -8380,6 +8450,10 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                     ),
                     None => None,
                 };
+                // review round, 2026-12-10: one run's staged items, the
+                // scans one dataset holds
+                let within =
+                    crate::proposal_doors::within_verb(&mut registry, run, dataset.as_deref())?;
                 let done = nils_registry::review::commit_where(
                     &mut registry,
                     &nils_registry::review::CommitFilter {
@@ -8397,6 +8471,8 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
                         from,
                         to,
                         stacks,
+                        run: within.run,
+                        dataset: within.dataset,
                     },
                     anyway,
                     &actor(),
@@ -8438,7 +8514,7 @@ fn review_command(home: &Home, command: ReviewCommand) -> Result<(), Exit> {
             }
             if id.is_none() && !all {
                 return Err(usage(
-                    "name a decision to commit, --all, or a filter (--min-confidence, --campaign, --model, --axis with --from and --to, --stacks)",
+                    "name a decision to commit, --all, or a filter (--min-confidence, --campaign, --model, --axis with --from and --to, --stacks, --run, --dataset)",
                 ));
             }
             let done =

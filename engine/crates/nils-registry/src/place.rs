@@ -269,6 +269,35 @@ pub struct DatasetSources {
     pub sources: Vec<i64>,
 }
 
+impl DatasetSources {
+    /// The condition a stack id `column` meets when one of the dataset's
+    /// `source` rows holds a file of the stack ([`stacks_held_sql`]).
+    pub fn holds_sql(&self, store: &Store, column: &str) -> String {
+        let list = self
+            .sources
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        stacks_held_sql(store, column, &list)
+    }
+}
+
+/// Record 55 (Nima's duplicate policy, 2026-10-10): the condition a stack
+/// id `column` meets when one of the sources (a comma list of `source` ids)
+/// holds a file of it, its instance's own or a copy, whoever read the stack
+/// first; none does where the list is empty. Every door that counts or
+/// lists a dataset's scans asks it, so a dataset holds what its tree holds.
+pub fn stacks_held_sql(store: &Store, column: &str, sources: &str) -> String {
+    if sources.trim().is_empty() {
+        return "1 = 0".to_string();
+    }
+    format!(
+        "{column} IN (SELECT ss.stack_id FROM {} ss WHERE ss.source_id IN ({sources}))",
+        store.qualified("source_stack")
+    )
+}
+
 /// Every active dataset with its `source` rows, in the order of their ids.
 /// A root (each folder under it a dataset of its own) is none. A `source`
 /// row two datasets hold is the one's that holds it most closely (the

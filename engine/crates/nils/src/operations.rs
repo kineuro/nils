@@ -129,15 +129,10 @@ pub(crate) enum Scope<'a> {
 /// aliased `alias` meets when one of the sources (a comma list of `source`
 /// ids) holds a file of it, its instance's own or a copy, whoever read the
 /// stack first. Every door that counts or lists a dataset's scans asks it,
-/// so a dataset holds what its tree holds.
+/// so a dataset holds what its tree holds; the registry writes it once
+/// ([`nils_registry::place::stacks_held_sql`]), for the proposals doors too.
 pub(crate) fn held_by(store: &Store, alias: &str, sources: &str) -> String {
-    if sources.trim().is_empty() {
-        return "1 = 0".to_string();
-    }
-    format!(
-        "{alias}.id IN (SELECT ss.stack_id FROM {} ss WHERE ss.source_id IN ({sources}))",
-        store.qualified("source_stack")
-    )
+    nils_registry::place::stacks_held_sql(store, &format!("{alias}.id"), sources)
 }
 
 /// The condition a study aliased `alias` meets when one of the sources

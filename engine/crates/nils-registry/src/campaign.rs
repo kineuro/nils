@@ -1205,6 +1205,12 @@ pub enum Items {
     Sessions(Vec<(i64, String)>),
     /// Review items already raised, adopted as they are.
     Review(Vec<i64>),
+    /// Review items already raised, adopted as they are and asked only on
+    /// these stacks (review round, 2026-12-10: a campaign of a model's rest
+    /// within one dataset). A group's other members stay undecided, and
+    /// the campaign holds the item whole while it is open, as it holds
+    /// every item it adopts.
+    ReviewOn(Vec<i64>, BTreeSet<i64>),
     /// Pairs of stacks for a pair question, each as (left, right) in the
     /// order they are shown, and the pairs in the order they are read
     /// ([`crate::pair::draw`]).
@@ -1216,6 +1222,17 @@ pub enum Items {
     /// Record 55 H3: results to check, each read as a part set, at part
     /// grain one item per part, each with its panels in order.
     Checks(Vec<crate::check::CheckItem>),
+}
+
+impl Items {
+    /// Whether adopted review items are asked on the stack: on every one
+    /// but where the stacks are named ([`Items::ReviewOn`]).
+    fn asks_stack(&self, stack: i64) -> bool {
+        match self {
+            Items::ReviewOn(_, only) => only.contains(&stack),
+            _ => true,
+        }
+    }
 }
 
 /// A campaign to create.
@@ -1822,7 +1839,7 @@ pub fn create_with(
                 "an axis or an axes question is asked of stacks, not sessions",
             ));
         }
-        (Items::Stacks(_) | Items::Review(_), Question::Pick { .. }) => {
+        (Items::Stacks(_) | Items::Review(_) | Items::ReviewOn(..), Question::Pick { .. }) => {
             return Err(invalid(
                 "a pick question is asked of sessions; build it from a selection at session grain",
             ));
@@ -1833,7 +1850,7 @@ pub fn create_with(
     let count = match &n.items {
         Items::Stacks(s) => s.len(),
         Items::Sessions(s) => s.len(),
-        Items::Review(r) => r.len(),
+        Items::Review(r) | Items::ReviewOn(r, _) => r.len(),
         Items::Pairs(p) => p.len(),
         Items::Anchored(a) => a.len(),
         Items::Checks(c) => c.len(),
@@ -1848,7 +1865,7 @@ pub fn create_with(
     }
     // An adopted item is asked by one open campaign at a time.
     let adopted: Vec<review::Item> = match &n.items {
-        Items::Review(ids) => {
+        Items::Review(ids) | Items::ReviewOn(ids, _) => {
             let mut out = Vec::new();
             for id in ids {
                 let it = review::item(store, *id)
@@ -2068,7 +2085,7 @@ pub fn create_with(
             // adopted items it answers. One item per stack, backed by a
             // review item of its own that names the adopted ones (`asks`),
             // which its close answers axis by axis.
-            Items::Review(_) if matches!(question, Question::Axes { .. }) => {
+            Items::Review(_) | Items::ReviewOn(..) if matches!(question, Question::Axes { .. }) => {
                 let mut by_stack: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
                 let mut order: Vec<i64> = Vec::new();
                 for it in &adopted {
@@ -2082,6 +2099,10 @@ pub fn create_with(
                     } else {
                         it.reference["stack_id"].as_i64().into_iter().collect()
                     };
+                    let stacks: Vec<i64> = stacks
+                        .into_iter()
+                        .filter(|s| n.items.asks_stack(*s))
+                        .collect();
                     for s in stacks {
                         if !by_stack.contains_key(&s) {
                             order.push(s);
@@ -2176,7 +2197,7 @@ pub fn create_with(
                     rows.push(row);
                 }
             }
-            Items::Review(_) => {
+            Items::Review(_) | Items::ReviewOn(..) => {
                 let mut position = 0usize;
                 for it in &adopted {
                     // the adopted item says which campaign asks it now
@@ -2200,7 +2221,7 @@ pub fn create_with(
                         for m in
                             review::members(store, it.id).map_err(|e| invalid(e.to_string()))?
                         {
-                            if m.decided_at.is_some() {
+                            if m.decided_at.is_some() || !n.items.asks_stack(m.stack_id) {
                                 continue;
                             }
                             rows.push(item_row(
@@ -2216,6 +2237,9 @@ pub fn create_with(
                         continue;
                     }
                     let stack = it.reference["stack_id"].as_i64();
+                    if !stack.is_none_or(|s| n.items.asks_stack(s)) {
+                        continue;
+                    }
                     rows.push(item_row(
                         position,
                         it.id,

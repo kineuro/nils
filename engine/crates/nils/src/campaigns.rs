@@ -339,7 +339,7 @@ pub(crate) const POLICY: &[(&str, bool, bool, &str, &str, &str, &str)] = &[
         true,
         false,
         "bounded",
-        "the decisions committed",
+        "the decisions committed, of a run or a dataset when named",
         "Committing staged decisions",
         "Committed staged decisions",
     ),
@@ -2780,6 +2780,10 @@ pub(crate) fn route(
                     .map(str::to_string)
                     .or_else(|| doc["model"].as_i64().map(|i| i.to_string()));
                 let axis = doc["axis"].as_str().map(str::to_string);
+                // review round, 2026-12-10: the staged items one run made,
+                // the scans one dataset holds, as the proposals doors read
+                // them
+                let within = crate::proposal_doors::within_body(registry, &doc)?;
                 let served = doors
                     .pack_dir
                     .as_ref()
@@ -2793,6 +2797,8 @@ pub(crate) fn route(
                     from: value_of("from")?,
                     to: value_of("to")?,
                     stacks,
+                    run: within.run,
+                    dataset: within.dataset.clone(),
                 };
                 let done = nils_registry::review::commit_where(
                     registry,
@@ -2819,6 +2825,7 @@ pub(crate) fn route(
                     "committed": done.decisions, "items": done.items, "left": done.left,
                     "split": done.split, "left_out_sealed": done.left_out_sealed,
                     "left_held": done.left_held, "resort": resort,
+                    "filter": within.as_json(),
                 })))
             }
             _ => Err(Reply::error(

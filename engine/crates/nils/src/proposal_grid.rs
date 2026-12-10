@@ -47,6 +47,12 @@
 //!   re-sort of what it wrote at its end. A scan a person decided meanwhile
 //!   keeps that decision, a sealed stack takes none, and a chunk that fails
 //!   ends the job failed with why: what was written stands.
+//! - **One run, one dataset** (review round, 2026-12-10): every door here
+//!   takes `run` and `dataset` ([`crate::proposal_doors::within`]) and
+//!   reads, counts and writes only within them, in the query. Within a run
+//!   or a dataset the band takes no `value`: it holds every value the model
+//!   proposes there, and each scan is accepted as the value proposed for
+//!   it. A band's decisions name the band and its filter in their words.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -55,6 +61,7 @@ use nils_registry::Registry;
 use nils_registry::home::Home;
 use nils_registry::labels;
 use nils_registry::model::{self, Model};
+use nils_registry::proposals::Within;
 use nils_registry::schema::{Type, table};
 use nils_registry::store::{Error as StoreError, Param, Store};
 use serde_json::{Value, json};
@@ -77,7 +84,7 @@ pub(crate) const POLICY: &[(&str, bool, bool, &str, &str, &str, &str)] = &[
         false,
         false,
         "bounded",
-        "one page of one model's proposals on one axis",
+        "one page of one model's proposals on one axis, within a run or a dataset when named",
         "Reading a model's proposals",
         "Read a model's proposals",
     ),
@@ -95,7 +102,7 @@ pub(crate) const POLICY: &[(&str, bool, bool, &str, &str, &str, &str)] = &[
         true,
         false,
         "bounded",
-        "one decision per scan the band holds, written by a job",
+        "one decision per scan the band holds, written by a job; every value within a run or a dataset",
         "Accepting a band of a model's proposals",
         "Queued the accept of a band of a model's proposals",
     ),
@@ -183,18 +190,25 @@ struct Gathered {
 /// The model's open `<axis>:model` items and their members not decided
 /// yet, no open campaign asking them, no sealed stack among them. A staged
 /// item's members are the model's staged decision, which a commit puts in
-/// force: never here.
-fn gather(registry: &mut Registry, m: &Model, axis: &str) -> Result<Gathered, Reply> {
+/// force: never here. Within a run, only its items are read; within a
+/// dataset, only the members it holds.
+fn gather(
+    registry: &mut Registry,
+    m: &Model,
+    axis: &str,
+    within: &Within,
+) -> Result<Gathered, Reply> {
     let asked_by = nils_registry::campaign::held_review_items(registry.store())
         .map_err(|e| Reply::error(500, e.to_string()))?;
     let store = registry.store();
     let t = table("review_item");
     let d = store.dialect();
     let sql = format!(
-        "SELECT id, {} FROM {} WHERE status = 'open' AND scope = 'group' AND kind = {} ORDER BY id",
+        "SELECT id, {} FROM {} WHERE status = 'open' AND scope = 'group' AND kind = {}{} ORDER BY id",
         d.text_of(t.column("evidence").expect("evidence")),
         store.qualified("review_item"),
         d.param(1, Type::Text),
+        within.items_sql("group_key"),
     );
     let mut out = Gathered::default();
     // (item, value, run)
@@ -226,14 +240,15 @@ fn gather(registry: &mut Registry, m: &Model, axis: &str) -> Result<Gathered, Re
     let mt = table("review_member");
     for chunk in ids.chunks(500) {
         let sql = format!(
-            "SELECT item_id, stack_id, {} FROM {} WHERE item_id IN ({}) AND decided_at IS NULL ORDER BY item_id, stack_id",
+            "SELECT item_id, stack_id, {} FROM {} WHERE item_id IN ({}) AND decided_at IS NULL{} ORDER BY item_id, stack_id",
             d.text_of(mt.column("evidence").expect("evidence")),
             store.qualified("review_member"),
             chunk
                 .iter()
                 .map(i64::to_string)
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            within.stacks_sql(store, "stack_id"),
         );
         for r in store.query(&sql, &[]).map_err(failed)? {
             let item = r.int(0).map_err(failed)?;
@@ -486,12 +501,14 @@ fn page_of(
         .collect()
 }
 
-/// The reading both doors share: the model, the band and what waits.
+/// The reading both doors share: the model, the band, the filter and what
+/// waits within it.
 struct Asked {
     model: Model,
     axis: String,
     value: Option<String>,
     band: Band,
+    within: Within,
     gathered: Gathered,
 }
 
@@ -502,6 +519,7 @@ fn asked_of(
     value: Option<&str>,
     min: Option<&str>,
     max: Option<&str>,
+    within: Within,
 ) -> Result<Asked, Reply> {
     let model = model
         .map(str::trim)
@@ -513,7 +531,7 @@ fn asked_of(
         .ok_or_else(|| Reply::error(400, "axis: the axis the model proposed on"))?;
     let band = band_of(min, max)?;
     let m = model_named(registry.store(), model)?;
-    let gathered = gather(registry, &m, axis)?;
+    let gathered = gather(registry, &m, axis, &within)?;
     Ok(Asked {
         model: m,
         axis: axis.to_string(),
@@ -522,6 +540,7 @@ fn asked_of(
             .filter(|v| !v.is_empty())
             .map(str::to_string),
         band,
+        within,
         gathered,
     })
 }
@@ -572,6 +591,7 @@ fn document(a: &Asked, page: usize, size: usize) -> (Value, Vec<Candidate>) {
         "size": size,
         "asked": a.gathered.asked,
         "withheld_sealed": a.gathered.sealed,
+        "filter": a.within.as_json(),
         "scans": shown.iter().map(|c| json!({
             "stack": c.stack, "item": c.item, "proposed": c.value, "probability": round(c.p), "run": c.run,
         })).collect::<Vec<_>>(),
@@ -631,6 +651,7 @@ fn scans(
 ) -> Result<Reply, Reply> {
     let get = |k: &str| query.get(k).map(String::as_str);
     let (page, size) = paging(get("page"), get("size"))?;
+    let within = crate::proposal_doors::within(registry, get("run"), get("dataset"))?;
     let asked = asked_of(
         registry,
         get("model"),
@@ -638,6 +659,7 @@ fn scans(
         get("value"),
         get("min"),
         get("max"),
+        within,
     )?;
     let (mut doc, _) = document(&asked, page, size);
     with_scans(doors, registry, caller, quasi, &asked.axis, &mut doc)?;
@@ -690,6 +712,8 @@ struct Accepting<'a> {
     /// value in place of the model's, the value as given.
     corrections: Vec<(i64, String)>,
     why: Option<&'a str>,
+    /// The page's own filter, which the page was read within.
+    within: Within,
 }
 
 /// One decision an accept wrote.
@@ -706,6 +730,7 @@ struct Accepted {
     model: Model,
     axis: String,
     value: String,
+    within: Within,
     decisions: Vec<Written>,
     closed: BTreeSet<i64>,
     left_in_items: i64,
@@ -759,6 +784,7 @@ impl Accepted {
             "kept_decided": self.kept_decided,
             "left_out_sealed": self.left_out_sealed,
             "set_apart": self.excepted,
+            "filter": self.within.as_json(),
         })
     }
 }
@@ -876,12 +902,14 @@ fn corrections_checked(
 
 /// The value a decision takes and its words: the person's value where the
 /// scan is corrected, the model's where it is not; either way the model's
-/// value, probability and run stay in the words beside it, and `why`'s
-/// note after them.
+/// value, probability and run stay in the words beside it, then the band a
+/// band accept took it in (`banded`, [`band_said`]), and `why`'s note
+/// after them.
 fn decision_words(
     model: &Model,
     c: &Candidate,
     corrected: Option<&str>,
+    banded: Option<&str>,
     why: Option<&str>,
 ) -> (String, String) {
     let note = why
@@ -890,11 +918,12 @@ fn decision_words(
         .map(|w| format!(": {w}"))
         .unwrap_or_default();
     let run = c.run.map(|r| format!(" (run {r})")).unwrap_or_default();
+    let band = banded.map(|b| format!("; {b}")).unwrap_or_default();
     match corrected {
         Some(v) => (
             v.to_string(),
             format!(
-                "corrected {}'s {} at {:.3}{run} to {v}{note}",
+                "corrected {}'s {} at {:.3}{run} to {v}{band}{note}",
                 model.label(),
                 c.value,
                 c.p,
@@ -903,7 +932,7 @@ fn decision_words(
         None => (
             c.value.clone(),
             format!(
-                "accepted {}'s {} at {:.3}{run}{note}",
+                "accepted {}'s {} at {:.3}{run}{band}{note}",
                 model.label(),
                 c.value,
                 c.p,
@@ -962,6 +991,8 @@ fn write(
     if a.seen.is_empty() {
         return Err(Reply::error(400, "seen: the scans the page showed, as ids"));
     }
+    // the re-read that holds the page to what it showed reads within the
+    // page's own filter, as the page was read
     let asked = asked_of(
         registry,
         Some(a.model),
@@ -969,6 +1000,7 @@ fn write(
         Some(a.value),
         a.min,
         a.max,
+        a.within.clone(),
     )?;
     let value = asked
         .value
@@ -1015,9 +1047,10 @@ fn write(
         return Err(Reply::gated(
             409,
             format!(
-                "{} no longer proposes {value} on scan {} in this band; it may have been decided: read the page again",
+                "{} no longer proposes {value} on scan {} in this band{}; it may have been decided: read the page again",
                 asked.model.label(),
-                named(&gone)
+                named(&gone),
+                asked.within.words("from", "in"),
             ),
         ));
     }
@@ -1045,7 +1078,7 @@ fn write(
     let written = (|| -> Result<(), Reply> {
         for c in &writing {
             let corrected = corrections.get(&c.stack).map(String::as_str);
-            let (value, why) = decision_words(&asked.model, c, corrected, a.why);
+            let (value, why) = decision_words(&asked.model, c, corrected, None, a.why);
             let applied = apply_one(
                 registry,
                 c,
@@ -1095,6 +1128,7 @@ fn write(
         model: asked.model,
         axis: asked.axis,
         value,
+        within: asked.within,
         decisions,
         closed,
         left_in_items,
@@ -1128,6 +1162,7 @@ fn accept(
     let max = text("max")?;
     let why = text("why")?;
     let author = crate::serve::author_at_apply(registry, caller, &doc)?;
+    let within = crate::proposal_doors::within_body(registry, &doc)?;
     let a = Accepting {
         model: model.as_deref().unwrap_or(""),
         axis: axis.as_deref().unwrap_or(""),
@@ -1138,6 +1173,7 @@ fn accept(
         except: ids_of(&doc["except"], "except")?,
         corrections: corrections_of(&doc["corrections"])?,
         why: why.as_deref(),
+        within,
     };
     let pack = crate::reader::served_pack(doors.pack_dir.as_deref(), &doors.ask_pack);
     let done = write(registry, &a, &caller.principal, author, pack.as_deref())?;
@@ -1164,27 +1200,78 @@ fn accept(
 struct Banding<'a> {
     model: &'a str,
     axis: &'a str,
-    value: &'a str,
+    /// The value the band holds; none within a run or a dataset, where it
+    /// holds every value and each scan takes its own (review round,
+    /// 2026-12-10).
+    value: Option<&'a str>,
     min: Option<&'a str>,
     max: Option<&'a str>,
-    /// The number of scans the page said the band holds for the value: the
-    /// guard that replaces the page accept's `seen`.
+    /// The number of scans the page said the band holds for the value, or
+    /// for every value where none is named: the guard that replaces the
+    /// page accept's `seen`.
     count: usize,
     except: Vec<i64>,
     corrections: Vec<(i64, String)>,
     why: Option<&'a str>,
+    within: Within,
 }
 
 /// The band read and checked: what the job writes.
 struct BandChecked {
     model: Model,
     axis: String,
-    value: String,
+    /// The value it holds, or none for every value within the filter.
+    value: Option<String>,
+    band: Band,
+    within: Within,
     /// The band's scans of the value less those set apart, the most sure
     /// first.
     scans: Vec<Candidate>,
     excepted: usize,
     corrections: BTreeMap<i64, String>,
+}
+
+impl BandChecked {
+    /// The value it holds, or `a value` where it holds every one.
+    fn what(&self) -> &str {
+        self.value.as_deref().unwrap_or("a value")
+    }
+
+    /// Its scans per value proposed, the most first.
+    fn values(&self) -> Vec<(String, usize)> {
+        let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+        for c in &self.scans {
+            *by.entry(c.value.as_str()).or_insert(0) += 1;
+        }
+        let mut list: Vec<(String, usize)> =
+            by.into_iter().map(|(v, n)| (v.to_string(), n)).collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        list
+    }
+
+    /// The band and its filter as each decision's words say them (review
+    /// round, 2026-12-10): `band at or above 0.800 for run 222`.
+    fn said(&self) -> String {
+        band_said(self.band, &self.within)
+    }
+}
+
+/// A band as a decision says it, three places as the probability beside
+/// it: `at or above 0.800`, `at or above 0.700 and below 0.900`, `below
+/// 0.900`, or `at any probability`.
+fn band_phrase(b: Band) -> String {
+    match (b.min, b.max) {
+        (Some(lo), Some(hi)) => format!("at or above {lo:.3} and below {hi:.3}"),
+        (Some(lo), None) => format!("at or above {lo:.3}"),
+        (None, Some(hi)) => format!("below {hi:.3}"),
+        (None, None) => "at any probability".to_string(),
+    }
+}
+
+/// The band and the filter it was accepted within, as its decisions' words
+/// say them: `band at or above 0.800 for run 222 in dataset study-a`.
+fn band_said(b: Band, within: &Within) -> String {
+    format!("band {}{}", band_phrase(b), within.words("for", "for"))
 }
 
 /// The band as the page shows it, in words: `between 0.80 and 0.90`,
@@ -1214,31 +1301,37 @@ fn band_checked(
         registry,
         Some(b.model),
         Some(b.axis),
-        Some(b.value),
+        b.value,
         b.min,
         b.max,
+        b.within.clone(),
     )?;
-    let value = asked.value.clone().ok_or_else(|| {
-        Reply::error(
+    // review round, 2026-12-10: within a run or a dataset the band may hold
+    // every value; across every run and dataset it holds one
+    if asked.value.is_none() && asked.within.is_whole() {
+        return Err(Reply::error(
             400,
-            "value: the value proposed, which the band accept writes; a band is accepted one value at a time",
-        )
-    })?;
+            "value: the value proposed, which the band accept writes; a band is accepted one value at a time, or every value within a run or a dataset",
+        ));
+    }
+    let value = asked.value.clone();
     let mut held: Vec<Candidate> = asked
         .gathered
         .scans
         .values()
-        .filter(|c| c.value == value && asked.band.holds(c.p))
+        .filter(|c| value.as_ref().is_none_or(|v| c.value == *v) && asked.band.holds(c.p))
         .cloned()
         .collect();
     held.sort_by(|a, b| b.p.total_cmp(&a.p).then_with(|| a.stack.cmp(&b.stack)));
     let label = asked.model.label();
+    let what = value.as_deref().unwrap_or("a value");
     if held.is_empty() {
         return Err(Reply::error(
             400,
             format!(
-                "{label} proposes {value} on no scan{} now; nothing to accept",
-                band_words(asked.band)
+                "{label} proposes {what} on no scan{}{} now; nothing to accept",
+                band_words(asked.band),
+                asked.within.words("from", "in"),
             ),
         ));
     }
@@ -1246,8 +1339,9 @@ fn band_checked(
         return Err(Reply::gated(
             409,
             format!(
-                "{label} proposes {value} on {} scans in this band now, not {}: read the page again",
+                "{label} proposes {what} on {} scans in this band{} now, not {}: read the page again",
                 held.len(),
+                asked.within.words("from", "in"),
                 b.count
             ),
         ));
@@ -1291,20 +1385,35 @@ fn band_checked(
         model: asked.model,
         axis: asked.axis,
         value,
+        band: asked.band,
+        within: asked.within,
         scans: held,
         excepted,
         corrections,
     })
 }
 
-/// The job's name on its row.
+/// The job's name on its row. Within a run or a dataset it says the band
+/// and the filter (review round, 2026-12-10): `accept bp-head@1's body_part
+/// at or above 0.800 from run 222 (by cleo@lab)`.
 fn band_name(checked: &BandChecked, who: &str) -> String {
+    let label = checked.model.label();
+    if checked.within.is_whole() {
+        return format!(
+            "accept {} {} of {label} on {} for {who}",
+            checked.scans.len(),
+            checked.what(),
+            checked.axis
+        );
+    }
+    let what = match &checked.value {
+        Some(v) => format!("{v} on {}", checked.axis),
+        None => checked.axis.clone(),
+    };
     format!(
-        "accept {} {} of {} on {} for {who}",
-        checked.scans.len(),
-        checked.value,
-        checked.model.label(),
-        checked.axis
+        "accept {label}'s {what} {}{} (by {who})",
+        band_phrase(checked.band),
+        checked.within.words("from", "in"),
     )
 }
 
@@ -1332,6 +1441,7 @@ fn accept_band(
     let min = text("min")?;
     let max = text("max")?;
     let why = text("why")?;
+    let within = crate::proposal_doors::within_body(registry, &doc)?;
     let count = match &doc["count"] {
         Value::Number(n) => n.as_u64().map(|n| n as usize),
         Value::String(s) => s.trim().parse::<usize>().ok(),
@@ -1355,13 +1465,14 @@ fn accept_band(
     let b = Banding {
         model: model.as_deref().unwrap_or(""),
         axis: axis.as_deref().unwrap_or(""),
-        value: value.as_deref().unwrap_or(""),
+        value: value.as_deref().map(str::trim).filter(|v| !v.is_empty()),
         min: min.as_deref(),
         max: max.as_deref(),
         count,
         except: ids_of(&doc["except"], "except")?,
         corrections: corrections_of(&doc["corrections"])?,
         why: why.as_deref(),
+        within,
     };
     let pack = crate::reader::served_pack(doors.pack_dir.as_deref(), &doors.ask_pack);
     let checked = band_checked(registry, &b, pack.as_deref(), true)?;
@@ -1376,11 +1487,21 @@ fn accept_band(
         checked.model.id.to_string(),
         "--axis".into(),
         checked.axis.clone(),
-        "--value".into(),
-        checked.value.clone(),
-        "--count".into(),
-        count.to_string(),
     ];
+    if let Some(v) = &checked.value {
+        argv.push("--value".into());
+        argv.push(v.clone());
+    }
+    argv.push("--count".into());
+    argv.push(count.to_string());
+    if let Some(run) = checked.within.run {
+        argv.push("--run".into());
+        argv.push(run.to_string());
+    }
+    if let Some(d) = &checked.within.dataset {
+        argv.push("--dataset".into());
+        argv.push(d.name.clone());
+    }
     if let Some(lo) = b.min.map(str::trim).filter(|s| !s.is_empty()) {
         argv.push("--min".into());
         argv.push(lo.to_string());
@@ -1420,6 +1541,21 @@ fn accept_band(
         .map_err(|e| Reply::error(500, format!("the band accept could not be queued: {e}")))?;
     crate::worker::wake();
     let stacks = checked.scans.len();
+    let words = match &checked.value {
+        Some(v) => format!(
+            "accepting {stacks} scan(s) as {v} of {} on {}{} in {who}'s name, queued as job {job}",
+            checked.model.label(),
+            checked.axis,
+            checked.within.words("from", "in"),
+        ),
+        None => format!(
+            "accepting {stacks} scan(s) of {} on {} {}{}, each as proposed, in {who}'s name, queued as job {job}",
+            checked.model.label(),
+            checked.axis,
+            band_phrase(checked.band),
+            checked.within.words("from", "in"),
+        ),
+    };
     Ok(Reply::accepted(json!({
         "job": job,
         "stacks": stacks,
@@ -1427,16 +1563,22 @@ fn accept_band(
         "label": checked.model.label(),
         "axis": checked.axis,
         "value": checked.value,
+        "values": values_json(&checked.values()),
         "count": count,
         "set_apart": checked.excepted,
         "corrections": checked.corrections.len(),
-        "words": format!(
-            "accepting {stacks} scan(s) as {} of {} on {} in {who}'s name, queued as job {job}",
-            checked.value,
-            checked.model.label(),
-            checked.axis
-        ),
+        "filter": checked.within.as_json(),
+        "words": words,
     })))
+}
+
+/// Values and their scans as the answers list them: `[{value, count}]`.
+fn values_json(list: &[(String, usize)]) -> Value {
+    json!(
+        list.iter()
+            .map(|(v, n)| json!({"value": v, "count": n}))
+            .collect::<Vec<_>>()
+    )
 }
 
 /// What a band's job wrote, so far or in all.
@@ -1490,6 +1632,7 @@ fn write_band(
     job_id: i64,
 ) -> BandDone {
     let of = checked.scans.len();
+    let said = checked.said();
     let mut done = BandDone::default();
     let beat = |registry: &mut Registry, n: usize| -> nils_registry::job::Asked {
         nils_registry::job::beat(
@@ -1538,7 +1681,8 @@ fn write_band(
                     continue;
                 }
                 let corrected = checked.corrections.get(&c.stack).map(String::as_str);
-                let (value, words) = decision_words(&checked.model, c, corrected, why);
+                let (value, words) =
+                    decision_words(&checked.model, c, corrected, Some(&said), why);
                 let applied = apply_one(registry, c, &value, &words, principal, author)?;
                 closed.extend(applied.closed.iter().copied());
                 wrote.push(Written {
@@ -1592,12 +1736,39 @@ fn band_result(checked: &BandChecked, done: &BandDone, resort: Value) -> Value {
     } else {
         "done"
     };
-    let mut words = format!(
-        "accepted {decided} scan(s) as {} of {} on {}",
-        checked.value,
-        checked.model.label(),
-        checked.axis
-    );
+    let mut words = match &checked.value {
+        Some(v) => format!(
+            "accepted {decided} scan(s) as {v} of {} on {}{}",
+            checked.model.label(),
+            checked.axis,
+            checked.within.words("from", "in"),
+        ),
+        None => {
+            // each as proposed: the values accepted as the model's
+            let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+            for w in done.decisions.iter().filter(|w| !w.corrected) {
+                *by.entry(w.value.as_str()).or_insert(0) += 1;
+            }
+            let mut list: Vec<(&str, usize)> = by.into_iter().collect();
+            list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+            let each = list
+                .iter()
+                .map(|(v, n)| format!("{n} {v}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "accepted {decided} scan(s) of {} on {} as proposed{}{}",
+                checked.model.label(),
+                checked.axis,
+                if each.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({each})")
+                },
+                checked.within.words("from", "in"),
+            )
+        }
+    };
     if corrected > 0 {
         words.push_str(&format!(
             ", corrected {corrected} ({})",
@@ -1624,6 +1795,8 @@ fn band_result(checked: &BandChecked, done: &BandDone, resort: Value) -> Value {
         "label": checked.model.label(),
         "axis": checked.axis,
         "value": checked.value,
+        "values": values_json(&checked.values()),
+        "filter": checked.within.as_json(),
         "state": state,
         "stacks": checked.scans.len(),
         "done": done.done,
@@ -1641,7 +1814,7 @@ fn band_result(checked: &BandChecked, done: &BandDone, resort: Value) -> Value {
 // ------------------------------------------------------- the keyboard
 
 /// `nils review proposals-scans`: one page of a model's proposals on one
-/// axis, without pictures.
+/// axis, without pictures, within a run, a dataset or both when named.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scans_verb(
     registry: &mut Registry,
@@ -1650,13 +1823,17 @@ pub(crate) fn scans_verb(
     value: Option<&str>,
     min: Option<&str>,
     max: Option<&str>,
+    run: Option<i64>,
+    dataset: Option<&str>,
     page: usize,
     size: usize,
     json_out: bool,
 ) -> Result<(), Exit> {
     let (page, size) = paging(Some(&page.to_string()), Some(&size.to_string()))
         .map_err(|r| usage(r.body["error"].as_str().unwrap_or("bad page").to_string()))?;
-    let asked = asked_of(registry, Some(model), Some(axis), value, min, max).map_err(as_exit)?;
+    let within = crate::proposal_doors::within_verb(registry, run, dataset)?;
+    let asked = asked_of(registry, Some(model), Some(axis), value, min, max, within)
+        .map_err(as_exit)?;
     let (mut doc, _) = document(&asked, page, size);
     let stacks: Vec<i64> = doc["scans"]
         .as_array()
@@ -1682,7 +1859,7 @@ pub(crate) fn scans_verb(
         return Ok(());
     }
     println!(
-        "{} on {}   {} scan(s){}   page {} of {}",
+        "{} on {}   {} scan(s){}{}   page {} of {}",
         asked.model.label(),
         asked.axis,
         doc["total"],
@@ -1691,6 +1868,7 @@ pub(crate) fn scans_verb(
             .as_deref()
             .map(|v| format!(" proposed {v}"))
             .unwrap_or_default(),
+        asked.within.words("from", "in"),
         doc["page"],
         doc["pages"],
     );
@@ -1714,7 +1892,7 @@ pub(crate) fn scans_verb(
     Ok(())
 }
 
-fn as_exit(r: Reply) -> Exit {
+pub(crate) fn as_exit(r: Reply) -> Exit {
     let words = r.body["error"].as_str().unwrap_or("refused").to_string();
     if r.status >= 500 {
         fail(words)
@@ -1724,7 +1902,8 @@ fn as_exit(r: Reply) -> Exit {
 }
 
 /// `nils review proposals-accept`: the decisions, then the re-sort at once
-/// at the keyboard (no worker is promised there).
+/// at the keyboard (no worker is promised there). The scans seen are held
+/// to the page read within the run and the dataset when named.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn accept_verb(
     home: &Home,
@@ -1734,6 +1913,8 @@ pub(crate) fn accept_verb(
     value: &str,
     min: Option<&str>,
     max: Option<&str>,
+    run: Option<i64>,
+    dataset: Option<&str>,
     seen: Vec<i64>,
     except: Vec<i64>,
     correct: &[String],
@@ -1748,6 +1929,7 @@ pub(crate) fn accept_verb(
         .map(|c| correction_of(c))
         .collect::<Result<_, _>>()
         .map_err(usage)?;
+    let within = crate::proposal_doors::within_verb(registry, run, dataset)?;
     let a = Accepting {
         model,
         axis,
@@ -1758,6 +1940,7 @@ pub(crate) fn accept_verb(
         except,
         corrections,
         why,
+        within,
     };
     let pack_dir = crate::pack_dir(home, pack_dir).ok();
     let pack = pack_dir
@@ -1829,9 +2012,12 @@ pub(crate) fn accept_verb(
 pub(crate) struct BandArgs<'a> {
     pub(crate) model: &'a str,
     pub(crate) axis: &'a str,
-    pub(crate) value: &'a str,
+    /// None within a run or a dataset: every value, each scan its own.
+    pub(crate) value: Option<&'a str>,
     pub(crate) min: Option<&'a str>,
     pub(crate) max: Option<&'a str>,
+    pub(crate) run: Option<i64>,
+    pub(crate) dataset: Option<&'a str>,
     pub(crate) count: usize,
     pub(crate) except: Vec<i64>,
     pub(crate) correct: &'a [String],
@@ -1868,16 +2054,18 @@ pub(crate) fn accept_band_verb(
         .map(|c| correction_of(c))
         .collect::<Result<_, _>>()
         .map_err(usage)?;
+    let within = crate::proposal_doors::within_verb(registry, args.run, args.dataset)?;
     let b = Banding {
         model: args.model,
         axis: args.axis,
-        value: args.value,
+        value: args.value.map(str::trim).filter(|v| !v.is_empty()),
         min: args.min,
         max: args.max,
         count: args.count,
         except: args.except,
         corrections,
         why: args.why,
+        within,
     };
     let pack_dir = crate::pack_dir(home, args.pack_dir).ok();
     let pack = pack_dir
@@ -1896,7 +2084,8 @@ pub(crate) fn accept_band_verb(
             args: json!({
                 "model": checked.model.label(), "axis": checked.axis, "value": checked.value,
                 "stacks": checked.scans.len(), "count": args.count, "who": principal,
-                "principal": principal,
+                "principal": principal, "run": checked.within.run,
+                "dataset": checked.within.dataset.as_ref().map(|d| d.name.as_str()),
             }),
         },
     )
@@ -2093,6 +2282,77 @@ mod tests {
         assert_eq!(b(None, Some(0.9)), " below 0.90");
         assert_eq!(b(Some(0.8), None), " at 0.80 or above");
         assert_eq!(b(None, None), "");
+    }
+
+    #[test]
+    fn a_band_s_decisions_name_the_band_and_its_filter() {
+        let b = |min: Option<f64>, max: Option<f64>| Band { min, max };
+        let run = Within {
+            run: Some(222),
+            dataset: None,
+        };
+        let both = Within {
+            run: Some(222),
+            dataset: Some(nils_registry::place::DatasetSources {
+                id: 3,
+                name: "study-a".into(),
+                sources: vec![1, 2],
+            }),
+        };
+        assert_eq!(
+            band_said(b(Some(0.8), None), &run),
+            "band at or above 0.800 for run 222"
+        );
+        assert_eq!(
+            band_said(b(Some(0.7), Some(0.9)), &both),
+            "band at or above 0.700 and below 0.900 for run 222 in dataset study-a"
+        );
+        assert_eq!(
+            band_said(b(None, Some(0.9)), &Within::default()),
+            "band below 0.900"
+        );
+        assert_eq!(
+            band_said(b(None, None), &Within::default()),
+            "band at any probability"
+        );
+        let m = Model {
+            id: 6,
+            name: "bp-head".into(),
+            version: "1".into(),
+            kind: "classifier".into(),
+            digest: "sha256:00".into(),
+            task: "axis:body_part".into(),
+            slot: String::new(),
+            state: "admitted".into(),
+            card: Value::Null,
+            encoder_model_id: None,
+            encoder_model_ids: Vec::new(),
+            trained_on: None,
+            trained_on_foreign: false,
+            pack_version: None,
+            check: None,
+            registered_by: "cleo@lab".into(),
+            registered_at: "2026-12-10T00:00:00Z".into(),
+            admitted_by: None,
+            admitted_at: None,
+            promoted_by: None,
+            promoted_at: None,
+            retired_by: None,
+            retired_at: None,
+            review_item: None,
+        };
+        let (value, words) = decision_words(
+            &m,
+            &c(9, "neck", 0.812),
+            None,
+            Some("band at or above 0.800 for run 222"),
+            Some("looked right"),
+        );
+        assert_eq!(value, "neck");
+        assert_eq!(
+            words,
+            "accepted bp-head@1's neck at 0.812 (run 1); band at or above 0.800 for run 222: looked right"
+        );
     }
 
     #[test]
