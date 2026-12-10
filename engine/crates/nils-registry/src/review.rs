@@ -2226,8 +2226,8 @@ pub fn commit_where(
         .filter(|s| {
             of_run.as_ref().is_none_or(|r| r.contains(&s.id))
                 && filter
-                .min_confidence
-                .is_none_or(|min| confidence.get(&s.id).is_some_and(|c| *c >= min))
+                    .min_confidence
+                    .is_none_or(|min| confidence.get(&s.id).is_some_and(|c| *c >= min))
                 && filter
                     .campaign
                     .is_none_or(|want| campaign_of.get(&s.id) == Some(&want))

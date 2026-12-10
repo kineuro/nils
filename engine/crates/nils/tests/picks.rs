@@ -2169,7 +2169,10 @@ fn re_sort_fixture(name: &str) -> (Home, i64, i64) {
     let mut store = home.store();
     let place: i64 = store
         .query(
-            &format!("SELECT id FROM {} WHERE name = 'ds'", store.qualified("place")),
+            &format!(
+                "SELECT id FROM {} WHERE name = 'ds'",
+                store.qualified("place")
+            ),
             &[],
         )
         .unwrap()[0]
@@ -2315,7 +2318,10 @@ fn a_re_sort_that_ends_done_is_followed_by_a_pick_run_for_its_subjects() {
         .unwrap();
     assert_eq!(name, &format!("pick after re-sort, job {resort}"));
     assert_eq!(state, "done");
-    assert_eq!(command[..4], ["pick", "run", "--after-resort", &resort.to_string()]);
+    assert_eq!(
+        command[..4],
+        ["pick", "run", "--after-resort", &resort.to_string()]
+    );
     assert!(command.contains(&"--pack".to_string()), "{command:?}");
     // the stack a decision moved to the neck is no longer the main scan,
     // and the other subject's still is
@@ -2342,7 +2348,11 @@ fn a_re_sort_that_ends_done_is_followed_by_a_pick_run_for_its_subjects() {
 fn a_campaign_close_is_followed_by_a_pick_run_for_the_scans_it_decided() {
     let (home, _, stack) = re_sort_fixture("picks-after-close");
     let packs = packs();
-    assert_eq!(picks_naming(&home, stack), 1, "the main scan before the close");
+    assert_eq!(
+        picks_naming(&home, stack),
+        1,
+        "the main scan before the close"
+    );
     let work = TempDir::new("picks-after-close-sel");
     let doc = work.path().join("every.json");
     std::fs::write(
@@ -2390,7 +2400,14 @@ fn a_campaign_close_is_followed_by_a_pick_run_for_the_scans_it_decided() {
         home.ok(&["campaign", "answer", &a, "--value", value]);
     }
     let before = pick_jobs(&home).len();
-    let closed = home.json(&["campaign", "close", "curate", "--pack-dir", &packs, "--json"]);
+    let closed = home.json(&[
+        "campaign",
+        "close",
+        "curate",
+        "--pack-dir",
+        &packs,
+        "--json",
+    ]);
     assert_eq!(closed["staged"], false, "{closed}");
     assert_eq!(closed["resort"]["state"], "done", "{closed}");
     home.ok(&["jobs", "work", "--once"]);
@@ -2401,7 +2418,9 @@ fn a_campaign_close_is_followed_by_a_pick_run_for_the_scans_it_decided() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|j| j["kind"] == "campaign" || j["name"].as_str().is_some_and(|n| n.contains("close")))
+        .find(|j| {
+            j["kind"] == "campaign" || j["name"].as_str().is_some_and(|n| n.contains("close"))
+        })
         .expect("the close job")["id"]
         .as_i64()
         .unwrap();
@@ -2444,7 +2463,15 @@ fn a_re_sort_that_sorted_nothing_queues_no_pick_run() {
     let (home, _, _) = re_sort_fixture("picks-after-resort-none");
     let before = pick_jobs(&home).len();
     // a decision no scan answers to: the job ends done with nothing sorted
-    home.ok(&["jobs", "enqueue", "--", "review", "resort", "--decisions", "9999"]);
+    home.ok(&[
+        "jobs",
+        "enqueue",
+        "--",
+        "review",
+        "resort",
+        "--decisions",
+        "9999",
+    ]);
     home.ok(&["jobs", "work", "--once"]);
     let jobs = home.json(&["jobs", "list", "--all", "--json"]);
     let resort = jobs

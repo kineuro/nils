@@ -1681,8 +1681,7 @@ fn write_band(
                     continue;
                 }
                 let corrected = checked.corrections.get(&c.stack).map(String::as_str);
-                let (value, words) =
-                    decision_words(&checked.model, c, corrected, Some(&said), why);
+                let (value, words) = decision_words(&checked.model, c, corrected, Some(&said), why);
                 let applied = apply_one(registry, c, &value, &words, principal, author)?;
                 closed.extend(applied.closed.iter().copied());
                 wrote.push(Written {
@@ -1832,8 +1831,8 @@ pub(crate) fn scans_verb(
     let (page, size) = paging(Some(&page.to_string()), Some(&size.to_string()))
         .map_err(|r| usage(r.body["error"].as_str().unwrap_or("bad page").to_string()))?;
     let within = crate::proposal_doors::within_verb(registry, run, dataset)?;
-    let asked = asked_of(registry, Some(model), Some(axis), value, min, max, within)
-        .map_err(as_exit)?;
+    let asked =
+        asked_of(registry, Some(model), Some(axis), value, min, max, within).map_err(as_exit)?;
     let (mut doc, _) = document(&asked, page, size);
     let stacks: Vec<i64> = doc["scans"]
         .as_array()

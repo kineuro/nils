@@ -1417,7 +1417,11 @@ impl Within {
             out.push_str(&format!(" {run_word} run {run}"));
         }
         if let Some(d) = &self.dataset {
-            let word = if self.run.is_some() { "in" } else { dataset_word };
+            let word = if self.run.is_some() {
+                "in"
+            } else {
+                dataset_word
+            };
             out.push_str(&format!(" {word} dataset {}", d.name));
         }
         out
@@ -2397,7 +2401,10 @@ pub fn campaign_of_rest_within(
     });
     // within a dataset, an adopted group is asked only on the scans it holds
     let items = match &within.dataset {
-        Some(_) => c::Items::ReviewOn(adopted.clone(), rows.iter().filter_map(|g| g.stack).collect()),
+        Some(_) => c::Items::ReviewOn(
+            adopted.clone(),
+            rows.iter().filter_map(|g| g.stack).collect(),
+        ),
         None => c::Items::Review(adopted.clone()),
     };
     if !within.is_whole() {

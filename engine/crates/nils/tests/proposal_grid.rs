@@ -1532,7 +1532,11 @@ fn dataset(home: &TempDir, name: &str, n: usize, descriptions: &[&str]) -> TempD
         for instance in 1..=2u32 {
             let sop = format!("{series}.{instance}");
             let mut e = synth::minimal_mr(&study, &series, &sop);
-            e.push(synth::text(tags::PATIENT_ID, VR::LO, &format!("{name}-one")));
+            e.push(synth::text(
+                tags::PATIENT_ID,
+                VR::LO,
+                &format!("{name}-one"),
+            ));
             e.push(synth::text(tags::STUDY_DATE, VR::DA, "20240131"));
             e.push(synth::text(
                 tags::SERIES_NUMBER,
@@ -1820,7 +1824,11 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
 
     // ------------------------------------------------ whole
     let whole = server.ok("GET", "/api/review/proposals", None, READER);
-    assert_eq!(whole["filter"], json!({"run": null, "dataset": null}), "{whole}");
+    assert_eq!(
+        whole["filter"],
+        json!({"run": null, "dataset": null}),
+        "{whole}"
+    );
     assert_eq!(whole["count"], 2, "{whole}");
     assert_eq!(whole["proposals"][0]["axis"], "body_part", "{whole}");
     assert_eq!(whole["proposals"][0]["staged"]["stacks"], 3, "{whole}");
@@ -1831,7 +1839,10 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     // nothing and holds none
     let by_run = whole["by_run"].as_array().unwrap();
     assert_eq!(
-        by_run.iter().map(|x| x["run"].as_i64().unwrap()).collect::<Vec<_>>(),
+        by_run
+            .iter()
+            .map(|x| x["run"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
         vec![run2, run1],
         "{whole}"
     );
@@ -1840,11 +1851,17 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     assert_eq!(second["model"]["label"], "bp-head@1", "{second}");
     assert_eq!(second["model"]["id"], r.model, "{second}");
     assert!(
-        second["started_at"].as_str().unwrap_or("").starts_with("2026-12-02"),
+        second["started_at"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("2026-12-02"),
         "{second}"
     );
     assert!(
-        second["finished_at"].as_str().unwrap_or("").starts_with("2026-12-02"),
+        second["finished_at"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("2026-12-02"),
         "{second}"
     );
     // one line per axis; the run's own counts are of distinct scans, so a1,
@@ -1891,7 +1908,11 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
         None,
         READER,
     );
-    assert_eq!(of_run["filter"], json!({"run": run2, "dataset": null}), "{of_run}");
+    assert_eq!(
+        of_run["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{of_run}"
+    );
     assert_eq!(of_run["count"], 2, "{of_run}");
     assert_eq!(of_run["proposals"][0]["staged"]["stacks"], 1, "{of_run}");
     assert_eq!(of_run["proposals"][0]["below"]["stacks"], 1, "{of_run}");
@@ -1900,7 +1921,11 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     assert_eq!(of_run["by_dataset"], whole["by_dataset"], "{of_run}");
     // within study-b the body region waits on nothing: its row is left out
     let of_b = server.ok("GET", "/api/review/proposals?dataset=study-b", None, READER);
-    assert_eq!(of_b["filter"], json!({"run": null, "dataset": "study-b"}), "{of_b}");
+    assert_eq!(
+        of_b["filter"],
+        json!({"run": null, "dataset": "study-b"}),
+        "{of_b}"
+    );
     assert_eq!(of_b["count"], 1, "{of_b}");
     assert_eq!(of_b["proposals"][0]["axis"], "body_part", "{of_b}");
     assert_eq!(of_b["proposals"][0]["staged"]["stacks"], 1, "{of_b}");
@@ -1939,15 +1964,23 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     assert_eq!(doc["filter"]["run"], run2, "{doc}");
     assert_eq!(doc["count"], 2, "{doc}");
     assert_eq!(doc["by_run"].as_array().unwrap().len(), 2, "{doc}");
-    let out = ok(&r.home, &["review", "proposals", "--dataset", "study-b"], None);
+    let out = ok(
+        &r.home,
+        &["review", "proposals", "--dataset", "study-b"],
+        None,
+    );
     assert!(out.contains("bp-head@1 on body_part"), "{out}");
     assert!(!out.contains("on body_region"), "{out}");
     assert!(
-        out.contains(&format!("run {run2} (bp-infer@1)   1 staged   1 below   in study-a")),
+        out.contains(&format!(
+            "run {run2} (bp-infer@1)   1 staged   1 below   in study-a"
+        )),
         "{out}"
     );
     assert!(
-        out.contains(&format!("run {run1} (bp-infer@1)   2 staged   5 below   in study-b, study-a")),
+        out.contains(&format!(
+            "run {run1} (bp-infer@1)   2 staged   5 below   in study-b, study-a"
+        )),
         "{out}"
     );
 }
@@ -1991,7 +2024,14 @@ fn unknown(dsn: Option<&str>, schema: &str) {
         (("run", json!("999")), "no pipeline run 999"),
         (("dataset", json!("study-x")), "no dataset study-x"),
     ] {
-        let q = format!("{}={}", filter.0, filter.1.as_str().map_or(filter.1.to_string(), str::to_string));
+        let q = format!(
+            "{}={}",
+            filter.0,
+            filter
+                .1
+                .as_str()
+                .map_or(filter.1.to_string(), str::to_string)
+        );
         for path in [
             format!("/api/review/proposals?{q}"),
             format!("/api/review/proposals/scans?model={m}&axis=body_part&{q}"),
@@ -2016,7 +2056,10 @@ fn unknown(dsn: Option<&str>, schema: &str) {
         CURATOR,
     );
     assert_eq!(status, 400, "{doc}");
-    assert_eq!(doc["error"], "run: a pipeline run's id, a whole number", "{doc}");
+    assert_eq!(
+        doc["error"], "run: a pipeline run's id, a whole number",
+        "{doc}"
+    );
     // nothing was written by any of it
     let whole = server.ok("GET", "/api/review/proposals", None, CURATOR);
     assert_eq!(whole["proposals"][0]["staged"]["stacks"], 3, "{whole}");
@@ -2025,11 +2068,23 @@ fn unknown(dsn: Option<&str>, schema: &str) {
     // the keyboard says the same
     for args in [
         vec!["review", "proposals", "--run", "999"],
-        vec!["review", "proposals-scans", "--model", "bp-head@1", "--axis", "body_part", "--run", "999"],
+        vec![
+            "review",
+            "proposals-scans",
+            "--model",
+            "bp-head@1",
+            "--axis",
+            "body_part",
+            "--run",
+            "999",
+        ],
         vec!["review", "commit", "--run", "999"],
     ] {
         let (good, _, err) = run(&r.home, &args, None);
-        assert!(!good && err.contains("no pipeline run 999"), "{args:?}: {err}");
+        assert!(
+            !good && err.contains("no pipeline run 999"),
+            "{args:?}: {err}"
+        );
     }
     let (good, _, err) = run(
         &r.home,
@@ -2062,11 +2117,19 @@ fn narrow(dsn: Option<&str>, schema: &str) {
 
     // ------------------------------------------------ the page
     let page = server.ok("GET", &at(&format!("&run={run2}")), None, READER);
-    assert_eq!(page["filter"], json!({"run": run2, "dataset": null}), "{page}");
+    assert_eq!(
+        page["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{page}"
+    );
     assert_eq!(listed(&page), vec![a1], "{page}");
     assert_eq!(page["total"], 1, "{page}");
     let page = server.ok("GET", &at(&format!("&run={run1}")), None, READER);
-    assert_eq!(sorted(listed(&page)), sorted(vec![b1, a4, b2, b4, a5]), "{page}");
+    assert_eq!(
+        sorted(listed(&page)),
+        sorted(vec![b1, a4, b2, b4, a5]),
+        "{page}"
+    );
     assert_eq!(
         page["values"],
         json!([{"value": "chest", "count": 2}, {"value": "spine", "count": 2}, {"value": "neck", "count": 1}]),
@@ -2074,7 +2137,11 @@ fn narrow(dsn: Option<&str>, schema: &str) {
     );
     assert_eq!(page["thresholds"], json!([0.9]), "{page}");
     let page = server.ok("GET", &at("&dataset=study-a"), None, READER);
-    assert_eq!(page["filter"], json!({"run": null, "dataset": "study-a"}), "{page}");
+    assert_eq!(
+        page["filter"],
+        json!({"run": null, "dataset": "study-a"}),
+        "{page}"
+    );
     assert_eq!(listed(&page), vec![a1, a4, a5], "{page}");
     let page = server.ok("GET", &at("&dataset=study-b"), None, READER);
     assert_eq!(listed(&page), vec![b1, b2, b4], "{page}");
@@ -2117,7 +2184,10 @@ fn narrow(dsn: Option<&str>, schema: &str) {
     );
     assert_eq!(status, 409, "{doc}");
     assert!(
-        doc["error"].as_str().unwrap_or("").contains("in this band in dataset study-a;"),
+        doc["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("in this band in dataset study-a;"),
         "{doc}"
     );
     assert!(decision_by(&r.home, b1, "cleo@lab").is_none());
@@ -2130,7 +2200,11 @@ fn narrow(dsn: Option<&str>, schema: &str) {
         CURATOR,
     );
     assert_eq!(done["decided"], 1, "{done}");
-    assert_eq!(done["filter"], json!({"run": null, "dataset": "study-b"}), "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": null, "dataset": "study-b"}),
+        "{done}"
+    );
     let done = server.ok(
         "POST",
         accept,
@@ -2138,7 +2212,11 @@ fn narrow(dsn: Option<&str>, schema: &str) {
         CURATOR,
     );
     assert_eq!(done["decided"], 1, "{done}");
-    assert_eq!(done["filter"], json!({"run": run1, "dataset": null}), "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": run1, "dataset": null}),
+        "{done}"
+    );
 
     // ------------------------------------------------ the campaign
     // of the second run, only its scan
@@ -2149,9 +2227,15 @@ fn narrow(dsn: Option<&str>, schema: &str) {
         Some(json!({"model": m, "axis": "body_part", "name": "second", "run": run2})),
         CURATOR,
     );
-    assert_eq!(made["filter"], json!({"run": run2, "dataset": null}), "{made}");
+    assert_eq!(
+        made["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{made}"
+    );
     let asked = |id: i64| -> Vec<i64> {
-        let mut reg = nils_registry::home::Home::new(r.home.path()).open().unwrap();
+        let mut reg = nils_registry::home::Home::new(r.home.path())
+            .open()
+            .unwrap();
         let store = reg.store();
         let sql = format!(
             "SELECT stack_id FROM {} WHERE campaign_id = {id} ORDER BY stack_id",
@@ -2174,7 +2258,11 @@ fn narrow(dsn: Option<&str>, schema: &str) {
         Some(json!({"model": m, "axis": "body_part", "name": "first-b", "run": run1, "dataset": "study-b"})),
         CURATOR,
     );
-    assert_eq!(made["filter"], json!({"run": run1, "dataset": "study-b"}), "{made}");
+    assert_eq!(
+        made["filter"],
+        json!({"run": run1, "dataset": "study-b"}),
+        "{made}"
+    );
     let first_b = made["campaign"]["id"].as_i64().unwrap();
     assert_eq!(asked(first_b), sorted(vec![b2, b4]), "{made}");
     assert_eq!(made["suggestions"]["suggestions"], 2, "{made}");
@@ -2241,10 +2329,9 @@ fn band_within(dsn: Option<&str>, schema: &str) {
     );
     assert_eq!(status, 400, "{doc}");
     assert!(
-        doc["error"]
-            .as_str()
-            .unwrap_or("")
-            .contains("a band is accepted one value at a time, or every value within a run or a dataset"),
+        doc["error"].as_str().unwrap_or("").contains(
+            "a band is accepted one value at a time, or every value within a run or a dataset"
+        ),
         "{doc}"
     );
     // the count the page said is held against every value within the run
@@ -2279,7 +2366,11 @@ fn band_within(dsn: Option<&str>, schema: &str) {
         json!([{"value": "neck", "count": 1}, {"value": "spine", "count": 1}]),
         "{queued}"
     );
-    assert_eq!(queued["filter"], json!({"run": run1, "dataset": null}), "{queued}");
+    assert_eq!(
+        queued["filter"],
+        json!({"run": run1, "dataset": null}),
+        "{queued}"
+    );
     assert_eq!(
         queued["words"],
         format!(
@@ -2297,7 +2388,11 @@ fn band_within(dsn: Option<&str>, schema: &str) {
     );
     let result = &j["result"];
     assert_eq!(result["decided"], 2, "{result}");
-    assert_eq!(result["filter"], json!({"run": run1, "dataset": null}), "{result}");
+    assert_eq!(
+        result["filter"],
+        json!({"run": run1, "dataset": null}),
+        "{result}"
+    );
     assert!(
         result["words"].as_str().unwrap_or("").starts_with(&format!(
             "accepted 2 scan(s) of bp-head@1 on body_part as proposed (1 neck, 1 spine) from run {run1}"
@@ -2436,7 +2531,10 @@ fn group_status(home: &TempDir, run: i64, value: &str) -> String {
         "SELECT status FROM {} WHERE group_key LIKE 'run:{run}|body_part:model|{value}|%' ORDER BY id",
         store.qualified("review_item"),
     );
-    store.query(&sql, &[]).unwrap()[0].text(0).unwrap().to_string()
+    store.query(&sql, &[]).unwrap()[0]
+        .text(0)
+        .unwrap()
+        .to_string()
 }
 
 /// Whether a stack's body part is decided in force on its own.
@@ -2469,7 +2567,11 @@ fn commit_by_run(dsn: Option<&str>, schema: &str) {
     );
     assert_eq!(done["committed"].as_array().unwrap().len(), 1, "{done}");
     assert_eq!(done["left"], 1, "{done}");
-    assert_eq!(done["filter"], json!({"run": run2, "dataset": null}), "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": run2, "dataset": null}),
+        "{done}"
+    );
     assert_eq!(group_status(&r.home, run2, "brain"), "accepted");
     assert_eq!(group_status(&r.home, run1, "brain"), "staged");
     let standing = server.ok("GET", "/api/review/proposals", None, CURATOR);
@@ -2490,7 +2592,11 @@ fn commit_by_run(dsn: Option<&str>, schema: &str) {
     );
     assert_eq!(done["committed"].as_array().unwrap().len(), 1, "{done}");
     assert_eq!(done["split"].as_array().unwrap().len(), 1, "{done}");
-    assert_eq!(done["filter"], json!({"run": run1, "dataset": "study-a"}), "{done}");
+    assert_eq!(
+        done["filter"],
+        json!({"run": run1, "dataset": "study-a"}),
+        "{done}"
+    );
     assert!(in_force_on(&r.home, a3));
     assert!(!in_force_on(&r.home, b3));
     assert_eq!(group_status(&r.home, run1, "brain"), "staged");

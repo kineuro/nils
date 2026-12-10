@@ -309,7 +309,8 @@ mod tests {
 
     #[test]
     fn a_recorded_pipeline_failure_whose_error_a_newer_engine_names_reads_as_that_cause() {
-        let error = "the model's image is in the software place with another image under the same version";
+        let error =
+            "the model's image is in the software place with another image under the same version";
         let old = Cause::Pipeline.doc();
         let run = json!({"status": "failed", "error": error, "failure": old.clone()});
         let read = of_run_doc(&run);

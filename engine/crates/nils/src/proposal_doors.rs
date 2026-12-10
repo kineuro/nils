@@ -186,7 +186,12 @@ pub(crate) fn within_body(registry: &mut Registry, doc: &Value) -> Result<Within
         Value::Null => None,
         Value::Number(n) => Some(n.to_string()),
         Value::String(s) if s.trim().chars().all(|c| c.is_ascii_digit()) => Some(s.clone()),
-        _ => return Err(Reply::error(400, "run: a pipeline run's id, a whole number")),
+        _ => {
+            return Err(Reply::error(
+                400,
+                "run: a pipeline run's id, a whole number",
+            ));
+        }
     };
     let dataset = match &doc["dataset"] {
         Value::Null => None,
