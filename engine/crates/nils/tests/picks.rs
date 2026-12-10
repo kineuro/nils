@@ -2335,6 +2335,86 @@ fn a_re_sort_that_ends_done_is_followed_by_a_pick_run_for_its_subjects() {
     assert_eq!(others, 1, "the other subject's pick stands");
 }
 
+/// 2026-12-10: a campaign's close puts its decisions in force with an
+/// inline re-sort, so the close job is followed by a pick run as a re-sort
+/// job is: a scan the close decided is the neck is no longer a main scan.
+#[test]
+fn a_campaign_close_is_followed_by_a_pick_run_for_the_scans_it_decided() {
+    let (home, _, stack) = re_sort_fixture("picks-after-close");
+    let packs = packs();
+    assert_eq!(picks_naming(&home, stack), 1, "the main scan before the close");
+    let work = TempDir::new("picks-after-close-sel");
+    let doc = work.path().join("every.json");
+    std::fs::write(
+        &doc,
+        serde_json::json!({"ast_version": 1, "sets": {"every": {"grain": "stack"}},
+            "out": {"set": "every", "level": "record"}})
+        .to_string(),
+    )
+    .unwrap();
+    home.ok(&[
+        "ask",
+        "selections",
+        "save",
+        "--name",
+        "every",
+        "--file",
+        doc.to_str().unwrap(),
+        "--pack-dir",
+        &packs,
+    ]);
+    let made = home.json(&[
+        "campaign",
+        "create",
+        "curate",
+        "--axis",
+        "body_part",
+        "--select",
+        "selection:every@1",
+        "--closes-into",
+        "decision",
+        "--pack-dir",
+        &packs,
+        "--json",
+    ]);
+    let items = made["items"].as_array().unwrap().len();
+    assert_eq!(items, 2, "{made}");
+    for _ in 0..items {
+        let claimed = home.json(&["campaign", "claim", "curate", "--json"]);
+        let item = claimed["item"]["stack_id"]
+            .as_i64()
+            .or_else(|| claimed["assignment"]["stack_id"].as_i64())
+            .unwrap_or_else(|| panic!("no stack in {claimed}"));
+        let value = if item == stack { "neck" } else { "brain" };
+        let a = claimed["assignment"]["id"].as_i64().unwrap().to_string();
+        home.ok(&["campaign", "answer", &a, "--value", value]);
+    }
+    let before = pick_jobs(&home).len();
+    let closed = home.json(&["campaign", "close", "curate", "--pack-dir", &packs, "--json"]);
+    assert_eq!(closed["staged"], false, "{closed}");
+    assert_eq!(closed["resort"]["state"], "done", "{closed}");
+    home.ok(&["jobs", "work", "--once"]);
+    let after = pick_jobs(&home);
+    assert_eq!(after.len(), before + 1, "{after:?}");
+    let close_job = home
+        .json(&["jobs", "list", "--all", "--json"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "campaign" || j["name"].as_str().is_some_and(|n| n.contains("close")))
+        .expect("the close job")["id"]
+        .as_i64()
+        .unwrap();
+    let (name, state, command) = after.last().unwrap();
+    assert_eq!(name, &format!("pick after re-sort, job {close_job}"));
+    assert_eq!(state, "done");
+    assert_eq!(
+        command[..4],
+        ["pick", "run", "--after-resort", &close_job.to_string()]
+    );
+    assert_eq!(picks_naming(&home, stack), 0, "{command:?}");
+}
+
 #[test]
 fn a_dataset_whose_picks_are_off_is_left_out_of_the_pick_run_after_a_re_sort() {
     let (home, place, stack) = re_sort_fixture("picks-after-resort-off");
