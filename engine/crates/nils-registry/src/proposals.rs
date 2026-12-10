@@ -1373,7 +1373,8 @@ pub struct Within {
     /// superseded stays its own run's.
     pub run: Option<i64>,
     /// Only the stacks this dataset holds, by the `source` rows its caller
-    /// resolved as the dataset's own pages resolve them.
+    /// resolved as a `main@dataset:` scope resolves them
+    /// ([`crate::place::dataset_sources`]).
     pub dataset: Option<crate::place::DatasetSources>,
 }
 
@@ -1883,17 +1884,18 @@ pub fn by_run_and_dataset(
         .filter(|(_, n)| **n == Now::Asked)
         .map(|(id, _)| *id)
         .collect();
-    // each run's items and its counts per model and axis
-    let mut per_run: BTreeMap<i64, BTreeMap<(i64, String), AxisOfRun>> = BTreeMap::new();
-    let mut run_items: BTreeMap<i64, Vec<(i64, (i64, String))>> = BTreeMap::new();
+    // each run's items, each with its model and axis, and its counts per
+    // model and axis
+    type ModelAxis = (i64, String);
+    let mut per_run: BTreeMap<i64, BTreeMap<ModelAxis, AxisOfRun>> = BTreeMap::new();
+    let mut run_items: BTreeMap<i64, Vec<(i64, ModelAxis)>> = BTreeMap::new();
     let mut models: BTreeMap<i64, Option<Model>> = BTreeMap::new();
     for w in &items {
         let (Some(run), Some(n)) = (w.run, now.get(&w.id)) else {
             continue;
         };
-        if !models.contains_key(&w.model) {
-            let m = model::get(store, w.model)?;
-            models.insert(w.model, m);
+        if let std::collections::btree_map::Entry::Vacant(e) = models.entry(w.model) {
+            e.insert(model::get(store, w.model)?);
         }
         let Some(Some(m)) = models.get(&w.model) else {
             continue;
@@ -2013,7 +2015,7 @@ pub fn by_run_and_dataset(
         }
         // the datasets holding its scans, the most first: per dataset, the
         // most scans of any one model and axis of the run
-        let mut held: BTreeMap<(usize, (i64, String)), i64> = BTreeMap::new();
+        let mut held: BTreeMap<(usize, ModelAxis), i64> = BTreeMap::new();
         for (id, key) in &of_run {
             let Some(n) = now.get(id) else {
                 continue;
@@ -2054,7 +2056,7 @@ pub fn by_run_and_dataset(
         });
     }
     // newest first: a run's id grows with the time it was made
-    out.sort_by(|a, b| b.run.cmp(&a.run));
+    out.sort_by_key(|r| std::cmp::Reverse(r.run));
     Ok((out, by_dataset))
 }
 
