@@ -1744,6 +1744,9 @@ pub struct RunStanding {
     pub staged: i64,
     pub below: i64,
     pub asked: i64,
+    /// Every scan it waits on, each once: a scan staged on one axis and
+    /// below on another is one scan.
+    pub scans: i64,
 }
 
 impl RunStanding {
@@ -1765,23 +1768,27 @@ impl RunStanding {
             "staged": self.staged,
             "below": self.below,
             "asked": self.asked,
+            "scans": self.scans,
         })
     }
 }
 
 /// A dataset whose scans models' proposals still wait on (review round,
-/// 2026-12-10), with the run's three counts over every model and axis.
+/// 2026-12-10), with the run's counts over every model and axis.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DatasetStanding {
     pub name: String,
     pub staged: i64,
     pub below: i64,
     pub asked: i64,
+    /// Every scan of it that waits, each once whatever it waits for: what
+    /// Review's dataset choice and the dataset's page count.
+    pub scans: i64,
 }
 
 impl DatasetStanding {
     pub fn as_json(&self) -> Value {
-        json!({"name": self.name, "staged": self.staged, "below": self.below, "asked": self.asked})
+        json!({"name": self.name, "staged": self.staged, "below": self.below, "asked": self.asked, "scans": self.scans})
     }
 }
 
@@ -1809,14 +1816,16 @@ fn asked_sql(asked: &[i64]) -> (String, String) {
     )
 }
 
-/// The three counts of distinct scans, staged, below and asked, as the
-/// columns of a query over members `m` of items `i`.
+/// The three counts of distinct scans, staged, below and asked, and a
+/// fourth, every scan any of the three holds, each once, as the columns of
+/// a query over members `m` of items `i`.
 fn distinct_columns(asked: &[i64]) -> String {
     let (is_asked, not_asked) = asked_sql(asked);
     format!(
         "COUNT(DISTINCT CASE WHEN i.status = 'staged' THEN m.stack_id END), \
          COUNT(DISTINCT CASE WHEN i.status = 'open' AND m.decided_at IS NULL AND {not_asked} THEN m.stack_id END), \
-         COUNT(DISTINCT CASE WHEN i.status = 'open' AND m.decided_at IS NULL AND {is_asked} THEN m.stack_id END)"
+         COUNT(DISTINCT CASE WHEN i.status = 'open' AND m.decided_at IS NULL AND {is_asked} THEN m.stack_id END), \
+         COUNT(DISTINCT CASE WHEN i.status = 'staged' OR (i.status = 'open' AND m.decided_at IS NULL) THEN m.stack_id END)"
     )
 }
 
@@ -1967,8 +1976,8 @@ pub fn by_run_and_dataset(
             let Ok(d) = usize::try_from(r.int(0)?) else {
                 continue;
             };
-            let (staged, below, asked) = (r.int(1)?, r.int(2)?, r.int(3)?);
-            if staged + below + asked > 0
+            let (staged, below, asked, scans) = (r.int(1)?, r.int(2)?, r.int(3)?, r.int(4)?);
+            if scans > 0
                 && let Some(ds) = datasets.get(d)
             {
                 by_dataset.push(DatasetStanding {
@@ -1976,15 +1985,12 @@ pub fn by_run_and_dataset(
                     staged,
                     below,
                     asked,
+                    scans,
                 });
             }
         }
     }
-    by_dataset.sort_by(|a, b| {
-        (b.staged + b.below + b.asked)
-            .cmp(&(a.staged + a.below + a.asked))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    by_dataset.sort_by(|a, b| b.scans.cmp(&a.scans).then_with(|| a.name.cmp(&b.name)));
     let mut out: Vec<RunStanding> = Vec::new();
     for (run, lines) in per_run {
         let mut axes: Vec<AxisOfRun> = lines.into_values().collect();
@@ -1998,8 +2004,8 @@ pub fn by_run_and_dataset(
         let ids: Vec<i64> = of_run.iter().map(|(id, _)| *id).collect();
         // one model on one axis holds a scan once; over several, a scan
         // two axes propose on is counted once
-        let (staged, below, asked_n) = match axes.as_slice() {
-            [one] => (one.staged, one.below, one.asked),
+        let (staged, below, asked_n, scans) = match axes.as_slice() {
+            [one] => (one.staged, one.below, one.asked, one.scans()),
             _ => {
                 let sql = format!(
                     "SELECT {} FROM {} m JOIN {} i ON i.id = m.item_id WHERE m.item_id IN ({})",
@@ -2009,12 +2015,12 @@ pub fn by_run_and_dataset(
                     in_list(&ids),
                 );
                 match store.query_opt(&sql, &[])? {
-                    Some(r) => (r.int(0)?, r.int(1)?, r.int(2)?),
-                    None => (0, 0, 0),
+                    Some(r) => (r.int(0)?, r.int(1)?, r.int(2)?, r.int(3)?),
+                    None => (0, 0, 0, 0),
                 }
             }
         };
-        if staged + below + asked_n == 0 {
+        if scans == 0 {
             continue;
         }
         // the datasets holding its scans, the most first: per dataset, the
@@ -2057,6 +2063,7 @@ pub fn by_run_and_dataset(
             staged,
             below,
             asked: asked_n,
+            scans,
         });
     }
     // newest first: a run's id grows with the time it was made

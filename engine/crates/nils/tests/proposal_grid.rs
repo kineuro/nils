@@ -1723,23 +1723,7 @@ fn two_runs(dsn: Option<&str>, schema: &str) -> Runs {
         run[i] = id;
     }
     let ingest = |reg: &mut nils_registry::Registry, id: i64, given: &[(i64, &str, &str, f64)]| {
-        let proposals: Vec<nils_registry::proposals::Proposal> = given
-            .iter()
-            .map(|(stack, axis, value, p)| proposal(model, *stack, axis, value, *p))
-            .collect();
-        nils_registry::proposals::ingest(
-            reg,
-            &nils_registry::proposals::Run {
-                id,
-                job_id: None,
-                principal: "runner@lab",
-                stacks: None,
-                models: None,
-            },
-            &proposals,
-            None,
-        )
-        .unwrap();
+        ingest_run(reg, model, id, given);
     };
     ingest(
         &mut reg,
@@ -1787,6 +1771,32 @@ fn on_postgres(schema: &str, scenario: fn(Option<&str>, &str)) {
     drop_schema(&dsn, schema);
     scenario(Some(&dsn), schema);
     drop_schema(&dsn, schema);
+}
+
+/// A run's proposals by `model`, each (stack, axis, value, probability).
+fn ingest_run(
+    reg: &mut nils_registry::Registry,
+    model: i64,
+    id: i64,
+    given: &[(i64, &str, &str, f64)],
+) {
+    let proposals: Vec<nils_registry::proposals::Proposal> = given
+        .iter()
+        .map(|(stack, axis, value, p)| proposal(model, *stack, axis, value, *p))
+        .collect();
+    nils_registry::proposals::ingest(
+        reg,
+        &nils_registry::proposals::Run {
+            id,
+            job_id: None,
+            principal: "runner@lab",
+            stacks: None,
+            models: None,
+        },
+        &proposals,
+        None,
+    )
+    .unwrap();
 }
 
 /// The stacks a page lists, in its order.
@@ -1869,6 +1879,7 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     assert_eq!(second["staged"], 1, "{second}");
     assert_eq!(second["below"], 1, "{second}");
     assert_eq!(second["asked"], 0, "{second}");
+    assert_eq!(second["scans"], 2, "{second}");
     let axes = second["axes"].as_array().unwrap();
     assert_eq!(axes.len(), 2, "{second}");
     assert_eq!(axes[0]["axis"], "body_part", "{second}");
@@ -1885,6 +1896,7 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     let first = &by_run[1];
     assert_eq!(first["staged"], 2, "{first}");
     assert_eq!(first["below"], 5, "{first}");
+    assert_eq!(first["scans"], 7, "{first}");
     assert_eq!(first["axes"].as_array().unwrap().len(), 1, "{first}");
     assert_eq!(first["axes"][0]["staged"], 2, "{first}");
     assert_eq!(first["axes"][0]["below"], 5, "{first}");
@@ -1893,8 +1905,8 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
     assert_eq!(
         whole["by_dataset"],
         json!([
-            {"name": "study-a", "staged": 2, "below": 3, "asked": 0},
-            {"name": "study-b", "staged": 1, "below": 3, "asked": 0},
+            {"name": "study-a", "staged": 2, "below": 3, "asked": 0, "scans": 5},
+            {"name": "study-b", "staged": 1, "below": 3, "asked": 0, "scans": 4},
         ]),
         "{whole}"
     );
@@ -1983,6 +1995,64 @@ fn standing_by_run(dsn: Option<&str>, schema: &str) {
         )),
         "{out}"
     );
+}
+
+const SCHEMA_ONCE: &str = "nils_proposal_grid_once";
+
+#[test]
+fn a_scan_staged_on_one_axis_and_below_on_another_waits_as_one_scan() {
+    once(None, SCHEMA_ONCE);
+}
+
+#[test]
+fn a_scan_staged_on_one_axis_and_below_on_another_waits_as_one_scan_on_postgres_too() {
+    on_postgres(SCHEMA_ONCE, once);
+}
+
+/// The review round's dataset choice showed study-fresh 44 for a dataset
+/// of 28 scans: every scan's body region staged and 16 of the same scans'
+/// body part below, the two counts added. `scans` counts each once.
+fn once(dsn: Option<&str>, schema: &str) {
+    let r = two_runs(dsn, schema);
+    let [_, _, run3] = r.run;
+    // a3, staged by the first run on body part, is proposed below the
+    // threshold on body region by the third
+    {
+        let mut reg = nils_registry::home::Home::new(r.home.path())
+            .open()
+            .unwrap();
+        ingest_run(
+            &mut reg,
+            r.model,
+            run3,
+            &[(r.a[2], "body_region", "head", 0.6)],
+        );
+    }
+    let server = Server::start(&r.home);
+    let whole = server.ok("GET", "/api/review/proposals", None, READER);
+    assert_eq!(
+        whole["by_dataset"],
+        json!([
+            {"name": "study-a", "staged": 2, "below": 4, "asked": 0, "scans": 5},
+            {"name": "study-b", "staged": 1, "below": 3, "asked": 0, "scans": 4},
+        ]),
+        "{whole}"
+    );
+    let by_run = whole["by_run"].as_array().unwrap();
+    assert_eq!(by_run[0]["run"], run3, "{whole}");
+    assert_eq!(by_run[0]["below"], 1, "{whole}");
+    assert_eq!(by_run[0]["scans"], 1, "{whole}");
+    assert_eq!(by_run[0]["datasets"], json!(["study-a"]), "{whole}");
+    // the first run's own counts stay its own
+    assert_eq!(by_run[2]["staged"], 2, "{whole}");
+    assert_eq!(by_run[2]["scans"], 7, "{whole}");
+    // within study-a, the rows count a3 on each axis, once on each
+    let of_a = server.ok("GET", "/api/review/proposals?dataset=study-a", None, READER);
+    let rows = of_a["proposals"].as_array().unwrap();
+    let region = rows.iter().find(|x| x["axis"] == "body_region").unwrap();
+    assert_eq!(region["below"]["stacks"], 2, "{of_a}");
+    let part = rows.iter().find(|x| x["axis"] == "body_part").unwrap();
+    assert_eq!(part["staged"]["stacks"], 2, "{of_a}");
 }
 
 const SCHEMA_UNKNOWN: &str = "nils_proposal_grid_unknown";
