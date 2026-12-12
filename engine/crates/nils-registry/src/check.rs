@@ -1885,6 +1885,8 @@ mod tests {
             superseded_by: None,
             choices: None,
             blind: None,
+            reasons: None,
+            reasons_at: None,
         }
     }
 

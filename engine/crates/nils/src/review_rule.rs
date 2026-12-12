@@ -2068,6 +2068,7 @@ fn verify_over(
                 value: Some(value),
                 confidences: BTreeMap::new(),
                 author: Some(names[0].to_string()),
+                reasons: None,
             });
         }
         let mut seen: Vec<audit_draw::Answered> = Vec::new();
@@ -2086,6 +2087,7 @@ fn verify_over(
                 value: Some(value),
                 confidences: BTreeMap::new(),
                 author: Some(names[seen.len()].to_string()),
+                reasons: None,
             });
         }
     }

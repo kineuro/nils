@@ -2,6 +2,13 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
+## [Unreleased]
+
+### Added
+
+- The reason on the verify screen: a verify item's Why door (`GET /api/campaigns/{id}/items/{item}/why`) answers `reasons`, per asked axis one reason for the value shown, or one per side where A and B disagree, each `{value, facts, words, rule, means, means_whole, said}`: the header facts the deciding rule read, the words it matched in the file's text (detail quasi and above), the rule's own sentence where the pack that judged the stack is the one served, the value's meaning in the pack (first sentence and whole), and the own words of the person who decided or of the side's source. A planted value's reason has the same parts, made from the planted axis's facts and words and the sentence of the first rule that sets the planted value (the planted axis's own rules first), and no sentence that names the replaced value is shown. No reason names a rule, a rule set or who decided; an item read blind shows none, and a campaign that shows the pictures alone shows no header fact, no word of the file and no one's own words.
+- A rater's reasons: the answer and amend doors take `reasons`, `{axis: text}`, kept with the answer and the time they were kept (`reasons_at`, shown on the answers door and `mine`); `POST /api/campaigns/{id}/answers/{answer}/reasons` attaches them once to one's own answer without changing its value (audited as `campaign.reasons`); an imported suggestion row may carry `reasons`. On an audit's settle, the side a rater gave shows the reasons that rater kept, found through the draw. Schema 122 adds `reasons` and `reasons_at` to campaign answers and `reasons` to campaign suggestions.
+
 ## [1.0.0-beta.30] - 2026-12-10
 
 The thirtieth engine beta: proposals by run and by dataset, a person's own line for one run, and main scans picked again after a re-sort.

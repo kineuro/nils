@@ -129,6 +129,7 @@ mod tools;
 mod tui;
 mod typed_outputs;
 mod update;
+mod verify_reasons;
 mod versions;
 mod viewer;
 mod worker;

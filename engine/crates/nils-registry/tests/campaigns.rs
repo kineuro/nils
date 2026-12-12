@@ -241,6 +241,7 @@ fn give<'a>(assignment: i64, who: &'a str, value: &'a str) -> Given<'a> {
         derivative_id: None,
         why: None,
         unsure: false,
+        reasons: None,
     }
 }
 
@@ -638,6 +639,7 @@ fn an_external_metric_sends_masks_to_adjudication_and_closes_into_nothing() {
                         derivative_id: Some(file),
                         why: None,
                         unsure: false,
+                        reasons: None,
                     },
                     &at(1),
                 )
@@ -664,6 +666,7 @@ fn an_external_metric_sends_masks_to_adjudication_and_closes_into_nothing() {
                     derivative_id: Some(file),
                     why: None,
                     unsure: false,
+                    reasons: None,
                 },
                 &at(1),
             )
@@ -692,6 +695,7 @@ fn an_external_metric_sends_masks_to_adjudication_and_closes_into_nothing() {
                 derivative_id: Some(union),
                 why: Some("the union, trimmed"),
                 unsure: false,
+                reasons: None,
             },
             &at(4),
         )
@@ -1360,6 +1364,7 @@ fn a_model_s_answer_keeps_its_model_on_the_decision() {
             derivative_id: None,
             why: None,
             unsure: false,
+            reasons: None,
         };
         let e = campaign::answer(reg, &by("model", None), &at(3)).unwrap_err();
         assert!(
@@ -1462,6 +1467,7 @@ fn a_close_stages_what_a_model_answered_and_what_an_agent_closed() {
             derivative_id: None,
             why: None,
             unsure: false,
+            reasons: None,
         };
         let close = |reg: &mut Registry, id: i64, who: &str, kind: &str, minute: u32| {
             campaign::close(
@@ -3855,6 +3861,7 @@ fn amend<'a>(answer: i64, who: &'a str, value: &'a str) -> campaign::Amend<'a> {
         why: None,
         unsure: false,
         derived: None,
+        reasons: None,
     }
 }
 

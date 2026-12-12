@@ -601,6 +601,28 @@ constraints as the axes question is held today. Where two sources disagree on an
 item, both are shown as A and B, unlabelled, and the reader picks one or neither
 (the A/B items of record 48).
 
+Every value shown carries its reason, so the reader checks the reason as well
+as the value (amended 2026-12-12). A reason has the same parts everywhere: the
+header facts the deciding rule read, the words it matched in the file's text
+(at detail quasi or above), the rule's own sentence (its `why`), and what the
+value means in the pack: its first sentence, and the whole where it is longer.
+The rule's sentence is shown only where the pack that judged the stack is the
+pack served now. A value a person decided carries the person's own words where
+they gave them, never who they are, and a value the pack gave by default its
+meaning alone. On an A/B item each side has its own reason: the side the stack
+holds carries its decision's, and the other the words its source gave beside
+its meaning (an imported row's reasons, or on an audit's settle the reasons the
+rater kept with their answer, found through the draw); a side with no words
+shows its meaning alone. On a campaign made to show the pictures alone, a
+reason shows no header fact, no word of the file's text and no one's own words,
+which may quote the file. No reason names a rule or a rule set, and an item read
+blind (in `measure`, `train` or `audit`) shows no reason before its answer
+(record 55, D6).
+
+A rater keeps a reason per axis with an answer, optionally, and may attach one
+once to an answer given before reasons were kept, without changing its value;
+the time it was kept is recorded.
+
 ### 12.3 Planted values
 
 A campaign is made with `planted: {share, seed, from}`: a seeded share of its
@@ -612,6 +634,15 @@ wrong value for the true value is planted, and where no table is given a random
 other legal value is. The seed and the planted list are recorded with the campaign, never shown
 to a reader, and opened at the close. The reader is told that planted values
 exist, not where.
+
+A planted value carries a reason made as a true one is, with the same parts in
+the same order: the facts and words of the decision the stack holds on the
+planted axis, the sentence of the first rule that sets the planted value, the
+planted axis's own rules first and then the others in the pack's order (none
+where no rule with a sentence does), the planted value's
+meaning, and no one's words. A sentence on the item that names the value it
+replaced is not shown, on any axis, so the reason never gives the true value
+away.
 
 ### 12.4 Blind, and training
 
@@ -642,7 +673,21 @@ Making a campaign takes `purpose: verify` and `planted`; `GET /api/campaigns/{id
 reports `planted: {share, count, opened}`; the answers door is unchanged; the
 grade of §13.4 reads the settled answers as today.
 
-**Test:** E1.
+Amended 2026-12-12: the item's Why door (`GET /api/campaigns/{id}/items/{item}/why`)
+answers `reasons`, per asked axis a list of `{value, facts, words, rule, means,
+means_whole, said}`, one per value shown (two on an axis A and B disagree on,
+in the order shown); an answer and its correction take `reasons`, `{axis:
+text}`; `POST /api/campaigns/{id}/answers/{answer}/reasons` attaches them once
+to one's own answer; each answer on the answers door says `reasons` and
+`reasons_at`, and `mine` says `reasons_at`; an imported suggestion row may
+carry `reasons`.
+
+**Test:** E1. Every asked axis of every verify item shows a reason; a planted
+reason has the same parts as a true one and never names the replaced value; no
+rule or rule set is named; a `measure`, `train` or audit item shows none before
+its answer; reasons are kept with an answer and attached once, the value never
+changing through it; A and B carry their own reasons; words show only at detail
+quasi or above.
 
 ## 13. The audit stream, with local raters (58-P2)
 

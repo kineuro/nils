@@ -223,6 +223,7 @@ fn give<'a>(assignment: i64, who: &'a str, value: &'a str) -> Given<'a> {
         derivative_id: None,
         why: None,
         unsure: false,
+        reasons: None,
     }
 }
 
@@ -663,5 +664,128 @@ fn a_campaign_made_without_suggestions_takes_none_later() {
             );
         }
         assert_eq!(campaign::Suggest::default(), campaign::Suggest::None);
+    }
+}
+
+/// Record 58 P1, amended 2026-12-12, on both backends: a suggestion brought
+/// in keeps its source's reasons per axis; an answer keeps the rater's with
+/// the time they were kept, and one given without them takes them once,
+/// from who answered, its value unchanged.
+#[test]
+fn reasons_are_kept_with_a_suggestion_and_an_answer_and_attached_once() {
+    for mut l in labs() {
+        let name = l.name;
+        let reg = &mut l.registry;
+        let ids = stacks(reg, 2);
+        let (q, adj) = (body_part(), json!({"when": "never"}));
+        let c =
+            campaign::create(reg, &new("why", &q, &adj, Items::Stacks(ids.clone()), 1)).unwrap();
+        import(
+            reg,
+            c.id,
+            &[Suggested {
+                reasons: Some(json!({"body_part": "  the coil is a head coil "})),
+                ..by_stack(ids[0], Some("brain"), &[], None)
+            }],
+            Some("v0-model"),
+        );
+        let kept = suggestion::of_campaign(reg.store(), c.id).unwrap();
+        assert_eq!(kept.len(), 1, "{name}");
+        assert_eq!(
+            kept[0].reasons,
+            Some(json!({"body_part": "the coil is a head coil"})),
+            "{name}"
+        );
+        assert_eq!(
+            kept[0].as_json()["reasons"]["body_part"],
+            "the coil is a head coil",
+            "{name}"
+        );
+
+        let mut answered = Vec::new();
+        for (n, reasons) in [Some(json!({"body_part": "the top of the head"})), None]
+            .into_iter()
+            .enumerate()
+        {
+            let claimed = campaign::claim(reg, c.id, "anna@lab", Role::Rater, &at(1, n as u32))
+                .unwrap()
+                .unwrap();
+            let mut g = give(claimed.assignment.id, "anna@lab", "brain");
+            g.reasons = reasons.as_ref();
+            answered.push(campaign::answer(reg, &g, &at(2, n as u32)).unwrap().answer);
+        }
+        let (first, second) = (answered[0], answered[1]);
+        let by_id =
+            |reg: &mut Registry, id: i64| campaign::answer_by_id(reg.store(), id).unwrap().unwrap();
+        let a = by_id(reg, first);
+        assert_eq!(
+            a.reasons,
+            Some(json!({"body_part": "the top of the head"})),
+            "{name}"
+        );
+        assert_eq!(a.reasons_at.as_deref(), Some(at(2, 0).as_str()), "{name}");
+        let b = by_id(reg, second);
+        assert_eq!(
+            (b.reasons.clone(), b.reasons_at.clone()),
+            (None, None),
+            "{name}"
+        );
+
+        let attach = |reg: &mut Registry, answer: i64, who: &str, r: serde_json::Value| {
+            campaign::attach_reasons(reg, c.id, answer, who, &r, &at(3, 0))
+        };
+        let r = json!({"body_part": "read again: the brain"});
+        assert!(
+            matches!(
+                attach(reg, second, "bo@lab", r.clone()),
+                Err(campaign::Error::Forbidden(_))
+            ),
+            "{name}: by who answered"
+        );
+        assert!(
+            matches!(
+                attach(reg, second, "anna@lab", json!({"modality": "x"})),
+                Err(campaign::Error::Invalid(_))
+            ),
+            "{name}: an axis asked"
+        );
+        assert!(
+            matches!(
+                attach(reg, second, "anna@lab", json!({"body_part": " "})),
+                Err(campaign::Error::Invalid(_))
+            ),
+            "{name}: a blank reason attaches nothing"
+        );
+        assert!(
+            matches!(
+                attach(reg, first, "anna@lab", r.clone()),
+                Err(campaign::Error::Refused(_))
+            ),
+            "{name}: kept with the answer already"
+        );
+        let done = attach(reg, second, "anna@lab", r.clone()).unwrap();
+        assert_eq!(done["reasons"], r, "{name}");
+        assert!(
+            matches!(
+                attach(reg, second, "anna@lab", r.clone()),
+                Err(campaign::Error::Refused(_))
+            ),
+            "{name}: once"
+        );
+        let after = by_id(reg, second);
+        assert_eq!(after.reasons, Some(r.clone()), "{name}");
+        assert_eq!(
+            after.reasons_at.as_deref(),
+            Some(at(3, 0).as_str()),
+            "{name}"
+        );
+        assert_eq!(after.value, b.value, "{name}: the value never changes");
+        assert_eq!(after.answered_at, b.answered_at, "{name}");
+        assert_eq!(after.superseded_by, None, "{name}");
+        assert_eq!(
+            campaign::current_answers(reg.store(), c.id).unwrap().len(),
+            2,
+            "{name}: no answer is added"
+        );
     }
 }

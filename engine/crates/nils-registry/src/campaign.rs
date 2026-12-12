@@ -442,6 +442,7 @@ impl Question {
             derivative_id: None,
             why: None,
             unsure: false,
+            reasons: None,
         })
     }
 
@@ -3972,6 +3973,59 @@ pub struct Given<'a> {
     /// Kept and exported with the answer; it never bears on whether the
     /// answer fits.
     pub unsure: bool,
+    /// Record 58 P1, amended 2026-12-12: the rater's reason for each axis,
+    /// `{axis: text}`, as the body gave it; held to the question by
+    /// [`reasons_kept`]. It never bears on whether the answer fits.
+    pub reasons: Option<&'a Value>,
+}
+
+/// Record 58 P1, amended 2026-12-12 (spec §12.7): a rater's reasons as an
+/// answer keeps them, `{axis: text}`, each axis one the question asks and
+/// each text trimmed. A blank text or a null is no reason and is not kept,
+/// so a reason box left empty never refuses an answer; none is kept where
+/// none was given. Only an axis or an axes question takes them.
+pub fn reasons_kept(question: &Question, given: Option<&Value>) -> Result<Option<Value>, Error> {
+    let m = match given {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(m)) => m,
+        Some(_) => {
+            return Err(invalid(
+                "reasons: {axis: text}, the rater's reason for each axis they give one for",
+            ));
+        }
+    };
+    if m.values()
+        .all(|t| t.is_null() || t.as_str().is_some_and(|t| t.trim().is_empty()))
+    {
+        return Ok(None);
+    }
+    if !matches!(question, Question::Axis { .. } | Question::Axes { .. }) {
+        return Err(invalid(format!(
+            "reasons are given per axis, and this campaign asks {} question",
+            crate::a_or_an(question.kind())
+        )));
+    }
+    let asked = axes_of(question);
+    let mut kept = serde_json::Map::new();
+    for (axis, text) in m {
+        if !asked.contains(axis) {
+            return Err(invalid(format!(
+                "reasons: {axis} is not an axis the campaign asks: {}",
+                asked.join(", ")
+            )));
+        }
+        let t = match text {
+            Value::Null => continue,
+            Value::String(t) => t.trim(),
+            _ => {
+                return Err(invalid(format!("reasons: the reason for {axis} is a text")));
+            }
+        };
+        if !t.is_empty() {
+            kept.insert(axis.clone(), json!(t));
+        }
+    }
+    Ok(Some(Value::Object(kept)))
 }
 
 /// An answer as kept.
@@ -4020,6 +4074,11 @@ pub struct Answer {
     /// answer from before the mark. Record 58 P1: false on every answer of
     /// a verify campaign.
     pub blind: Option<bool>,
+    /// Record 58 P1, amended 2026-12-12: the rater's reason for each axis,
+    /// `{axis: text}`, and when it was kept: with the answer, or later where
+    /// it was attached once to the answer ([`attach_reasons`]).
+    pub reasons: Option<Value>,
+    pub reasons_at: Option<String>,
 }
 
 impl Answer {
@@ -4035,11 +4094,12 @@ impl Answer {
             "derived": self.derived, "suggested_by": self.suggested_by,
             "supersedes_id": self.supersedes_id, "superseded_by": self.superseded_by,
             "choices": self.choices, "blind": self.blind,
+            "reasons": self.reasons, "reasons_at": self.reasons_at,
         })
     }
 }
 
-const ANSWER_COLUMNS: [&str; 26] = [
+const ANSWER_COLUMNS: [&str; 28] = [
     "id",
     "campaign_id",
     "item_id",
@@ -4066,6 +4126,8 @@ const ANSWER_COLUMNS: [&str; 26] = [
     "superseded_by",
     "choices",
     "blind",
+    "reasons",
+    "reasons_at",
 ];
 
 fn answer_of(r: &Row) -> Result<Answer, StoreError> {
@@ -4103,6 +4165,11 @@ fn answer_of(r: &Row) -> Result<Answer, StoreError> {
             (!c.is_null()).then_some(c)
         },
         blind: r.opt_int(25)?.map(|b| b != 0),
+        reasons: {
+            let w = json_at(r, 26)?;
+            (!w.is_null()).then_some(w)
+        },
+        reasons_at: r.opt_text(27)?.map(str::to_string),
     })
 }
 
@@ -4122,6 +4189,131 @@ pub fn set_derived(store: &mut Store, answer: i64, derived: &Value) -> Result<bo
         &[Param::from(derived.to_string()), Param::Int(answer)],
     )?;
     Ok(n > 0)
+}
+
+/// Record 58 P1, amended 2026-12-12 (spec §12.7): a rater attaches their
+/// reasons to their own answer, once, for an answer given before reasons
+/// were kept with it. Only the reasons are written, with the time they were
+/// kept: the answer's value, its mark and everything the engine kept beside
+/// it are never touched. Refused for another's answer, on a closed
+/// campaign, for an answer a correction superseded (attach to the
+/// correction), and for an answer that holds reasons already. Audited as
+/// `campaign.reasons` with the axes, never their text.
+pub fn attach_reasons(
+    registry: &mut Registry,
+    campaign: i64,
+    answer: i64,
+    principal: &str,
+    reasons: &Value,
+    now: &str,
+) -> Result<Value, Error> {
+    let store = registry.store();
+    let c =
+        get(store, campaign)?.ok_or_else(|| Error::NotFound(format!("no campaign {campaign}")))?;
+    let a = answer_by_id(store, answer)?
+        .filter(|a| a.campaign_id == c.id)
+        .ok_or_else(|| Error::NotFound(format!("no answer {answer} in campaign {}", c.name)))?;
+    if a.principal != principal {
+        return Err(Error::Forbidden(format!(
+            "answer {} is not {principal}'s; reasons are attached by who answered",
+            a.id
+        )));
+    }
+    if c.status == "closed" {
+        return Err(refused(format!(
+            "campaign {} is closed; reasons are attached while it is not",
+            c.name
+        )));
+    }
+    if let Some(later) = a.superseded_by {
+        return Err(refused(format!(
+            "answer {} was corrected, as answer {later}; attach the reasons to that one",
+            a.id
+        )));
+    }
+    let kept = reasons_kept(&c.question()?, Some(reasons))?.ok_or_else(|| {
+        invalid("reasons: {axis: text}, at least one, for the axes the campaign asks")
+    })?;
+    if a.reasons.is_some() {
+        return Err(refused(format!(
+            "answer {} holds its reasons already, kept at {}; reasons are attached once",
+            a.id,
+            a.reasons_at.as_deref().unwrap_or("its answer")
+        )));
+    }
+    let d = store.dialect();
+    let n = store.execute(
+        &format!(
+            "UPDATE {} SET reasons = {}, reasons_at = {} WHERE id = {} AND reasons IS NULL",
+            store.qualified("campaign_answer"),
+            d.param(1, Type::Json),
+            d.param(2, Type::Timestamp),
+            d.param(3, Type::Int)
+        ),
+        &[
+            Param::from(kept.to_string()),
+            Param::from(now),
+            Param::Int(a.id),
+        ],
+    )?;
+    if n == 0 {
+        return Err(refused(format!(
+            "answer {} holds its reasons already; reasons are attached once",
+            a.id
+        )));
+    }
+    let axes: Vec<&String> = kept
+        .as_object()
+        .map(|m| m.keys().collect())
+        .unwrap_or_default();
+    audit::record(
+        registry,
+        &Entry {
+            principal,
+            action: Action::CampaignReasons,
+            scope: json!({"campaign": c.id, "item": a.item_id, "answer": a.id}),
+            policy: None,
+            job_id: None,
+            details: Some(json!({"axes": axes, "answered_at": a.answered_at})),
+        },
+    )?;
+    Ok(json!({
+        "answer": a.id, "item": a.item_id, "value": a.value,
+        "reasons": kept, "reasons_at": now,
+    }))
+}
+
+/// The answers now on a campaign's items of one stack, in the order given:
+/// what a verify item over the same stack in another campaign shows of a
+/// rater's reasons (record 58 P1, amended: the settle's A/B sides).
+pub fn current_answers_on_stack(
+    store: &mut Store,
+    campaign: i64,
+    stack: i64,
+) -> Result<Vec<Answer>, Error> {
+    let d = store.dialect();
+    let sql = format!(
+        "SELECT {} FROM {} WHERE campaign_id = {} AND superseded_by IS NULL AND item_id IN \
+         (SELECT id FROM {} WHERE campaign_id = {} AND stack_id = {}) ORDER BY id",
+        select_list(store, "campaign_answer", &ANSWER_COLUMNS, None),
+        store.qualified("campaign_answer"),
+        d.param(1, Type::Int),
+        store.qualified("campaign_item"),
+        d.param(2, Type::Int),
+        d.param(3, Type::Int)
+    );
+    Ok(store
+        .query(
+            &sql,
+            &[
+                Param::Int(campaign),
+                Param::Int(campaign),
+                Param::Int(stack),
+            ],
+        )?
+        .iter()
+        .map(answer_of)
+        .collect::<Result<_, _>>()?)
 }
 
 /// What [`requestion`] did.
@@ -4805,6 +4997,9 @@ pub fn answer_with(
     }
     let question = c.question()?;
     question.check(g)?;
+    // record 58 P1, amended: the rater's reason for each axis, held to the
+    // question before anything is written
+    let reasons = reasons_kept(&question, g.reasons)?;
     // record 48: not asked only on a localizer of an A/B campaign
     crate::ab::gate(&c, g.value)?;
     // record 55 H3: a check's parts and scans are the item's own
@@ -4888,6 +5083,24 @@ pub fn answer_with(
                     g.principal, a.item_id, a.round, held.id
                 )));
             }
+            // the same answer again with other reasons: they are attached
+            // to the answer given, once, never by answering it again
+            if reasons.is_some() && held.reasons != reasons {
+                return Err(refused(format!(
+                    "{} answered item {} in round {} already, as answer {}, with {}; reasons are attached to it once by POST /api/campaigns/{}/answers/{}/reasons",
+                    g.principal,
+                    a.item_id,
+                    a.round,
+                    held.id,
+                    if held.reasons.is_some() {
+                        "other reasons"
+                    } else {
+                        "no reasons"
+                    },
+                    c.id,
+                    held.id
+                )));
+            }
             let it = item(store, a.item_id)?
                 .ok_or_else(|| Error::NotFound(format!("no campaign item {}", a.item_id)))?;
             replayed = true;
@@ -4929,6 +5142,7 @@ pub fn answer_with(
                 seconds: None,
                 actor_detail: &actor_detail,
                 derived: t.derived,
+                reasons: reasons.as_ref(),
             },
             now,
         )?;
@@ -5018,6 +5232,10 @@ pub struct Amend<'a> {
     pub unsure: bool,
     /// What the engine derived from the new answer through the pack.
     pub derived: Option<&'a Value>,
+    /// Record 58 P1, amended: the rater's reasons for the correction, as an
+    /// answer takes them; a correction carries only the reasons given with
+    /// it, never the earlier answer's.
+    pub reasons: Option<&'a Value>,
 }
 
 /// What a correction did.
@@ -5085,8 +5303,10 @@ pub fn amend(registry: &mut Registry, m: &Amend<'_>, now: &str) -> Result<Amende
         derivative_id: m.derivative_id,
         why: m.why,
         unsure: m.unsure,
+        reasons: m.reasons,
     };
     question.check(&given)?;
+    let reasons = reasons_kept(&question, m.reasons)?;
     crate::ab::gate(&c, m.value)?;
     if matches!(question, Question::Check { .. }) {
         let it = item(store, earlier.item_id)?
@@ -5147,6 +5367,7 @@ pub fn amend(registry: &mut Registry, m: &Amend<'_>, now: &str) -> Result<Amende
             && earlier.form.as_ref() == m.form
             && earlier.derivative_id == m.derivative_id
             && earlier.unsure == m.unsure
+            && (reasons.is_none() || earlier.reasons == reasons)
         {
             return Ok((
                 Amended {
@@ -5190,6 +5411,8 @@ pub fn amend(registry: &mut Registry, m: &Amend<'_>, now: &str) -> Result<Amende
                         "derived",
                         "suggested_by",
                         "supersedes_id",
+                        "reasons",
+                        "reasons_at",
                     ],
                 )
                 .returning(&["id"]),
@@ -5219,6 +5442,14 @@ pub fn amend(registry: &mut Registry, m: &Amend<'_>, now: &str) -> Result<Amende
                         .clone()
                         .map_or(Param::Null, Param::from),
                     Param::Int(earlier.id),
+                    reasons
+                        .as_ref()
+                        .map_or(Param::Null, |r| Param::from(r.to_string())),
+                    if reasons.is_some() {
+                        Param::from(now)
+                    } else {
+                        Param::Null
+                    },
                 ]],
             )?
             .first()
@@ -5525,6 +5756,9 @@ struct Written<'a> {
     actor_detail: &'a Value,
     /// Record 48: what the engine derived from the answer, kept beside it.
     derived: Option<&'a Value>,
+    /// Record 58 P1, amended: the rater's reasons as [`reasons_kept`] holds
+    /// them, kept with the answer.
+    reasons: Option<&'a Value>,
 }
 
 /// Write an answer on a leased assignment and move its item on, inside the
@@ -5583,6 +5817,8 @@ fn write_answer(
                     "unsure",
                     "derived",
                     "suggested_by",
+                    "reasons",
+                    "reasons_at",
                 ],
             )
             .returning(&["id"]),
@@ -5615,6 +5851,13 @@ fn write_answer(
                 w.derived
                     .map_or(Param::Null, |d| Param::from(d.to_string())),
                 w.suggested_by.map_or(Param::Null, Param::from),
+                w.reasons
+                    .map_or(Param::Null, |r| Param::from(r.to_string())),
+                if w.reasons.is_some() {
+                    Param::from(now)
+                } else {
+                    Param::Null
+                },
             ]],
         )?
         .first()
@@ -5996,6 +6239,7 @@ pub fn accept_each(
                     seconds: k.seconds,
                     actor_detail: &actor_detail,
                     derived: None,
+                    reasons: None,
                 },
                 now,
             )?;
@@ -7981,6 +8225,43 @@ mod tests {
     }
 
     #[test]
+    fn a_rater_s_reasons_are_kept_per_asked_axis_and_a_blank_one_is_none() {
+        let axes = Question::Axes {
+            axes: s(&["base", "technique"]),
+            constraints: json!({}),
+            derive: Vec::new(),
+        };
+        let kept = |v: Value| reasons_kept(&axes, Some(&v));
+        assert_eq!(
+            kept(json!({"base": "  a long TE ", "technique": "the name"})).unwrap(),
+            Some(json!({"base": "a long TE", "technique": "the name"}))
+        );
+        assert_eq!(
+            kept(json!({"base": "TE", "technique": " "})).unwrap(),
+            Some(json!({"base": "TE"}))
+        );
+        assert_eq!(kept(json!({"base": "", "technique": null})).unwrap(), None);
+        assert_eq!(kept(json!({})).unwrap(), None);
+        assert_eq!(reasons_kept(&axes, None).unwrap(), None);
+        assert!(kept(json!({"modifier": "not asked"})).is_err());
+        assert!(kept(json!({"base": 7})).is_err());
+        assert!(kept(json!("a text")).is_err());
+        let one = Question::Axis {
+            axis: "base".to_string(),
+            values: Vec::new(),
+        };
+        assert_eq!(
+            reasons_kept(&one, Some(&json!({"base": "TE"}))).unwrap(),
+            Some(json!({"base": "TE"}))
+        );
+        assert!(reasons_kept(&Question::Free, Some(&json!({"base": "TE"}))).is_err());
+        assert_eq!(
+            reasons_kept(&Question::Free, Some(&json!({"base": " "}))).unwrap(),
+            None
+        );
+    }
+
+    #[test]
     fn kappa_is_one_for_perfect_agreement_and_zero_at_chance() {
         let perfect = vec![
             s(&["a", "a"]),
@@ -8055,6 +8336,7 @@ mod tests {
             derivative_id: None,
             why: None,
             unsure: false,
+            reasons: None,
         };
         q.check(&given(Some("brain"))).unwrap();
         assert!(q.check(&given(Some("chest"))).is_err());

@@ -255,6 +255,7 @@ fn give<'a>(assignment: i64, who: &'a str, value: &'a str) -> Given<'a> {
         derivative_id: None,
         why: None,
         unsure: false,
+        reasons: None,
     }
 }
 

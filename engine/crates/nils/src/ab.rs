@@ -296,23 +296,52 @@ fn short(v: &Value) -> String {
     }
 }
 
+/// One header fact a deciding clause read: the field as the evidence line
+/// keeps it, the reason's name for it ([`field_name`]) and its value as a
+/// reason says it ([`short`]).
+pub(crate) struct Fact {
+    pub key: String,
+    pub name: String,
+    pub value: String,
+}
+
+/// The parts of the rules' reason for one axis, from the evidence line's
+/// `decided`: the words the deciding clause matched in the file's text
+/// (there only at detail quasi or above), and the header facts it read.
+/// Never the rule's name. [`rules_reason`] says them as one line; record
+/// 58 P1, amended 2026-12-12, shows them on a verify item.
+pub(crate) fn reason_parts(decided: &Value) -> (Vec<String>, Vec<Fact>) {
+    let mut words = Vec::new();
+    if decided["source"] == "text"
+        && let Some(m) = decided["matched"].as_str().filter(|m| !m.trim().is_empty())
+    {
+        words.push(m.trim().to_string());
+    }
+    let facts = decided["header"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(f, v)| Fact {
+            key: f.clone(),
+            name: field_name(f).to_string(),
+            value: short(v),
+        })
+        .collect();
+    (words, facts)
+}
+
 /// The rules' reason for one axis, from the evidence line: the words the
 /// deciding clause matched in the file's text, and the header facts it
 /// read. Never the rule's name.
 fn rules_reason(entry: &Value) -> String {
-    let d = &entry["decided"];
-    let mut parts = Vec::new();
-    if d["source"] == "text"
-        && let Some(m) = d["matched"].as_str().filter(|m| !m.trim().is_empty())
-    {
-        parts.push(format!("the words \"{}\"", m.trim()));
-    }
-    for (f, v) in d["header"].as_object().into_iter().flatten() {
-        if !v.is_null() {
-            parts.push(format!("{} {}", field_name(f), short(v)));
-        }
-    }
-    parts.join(", ")
+    let (words, facts) = reason_parts(&entry["decided"]);
+    words
+        .iter()
+        .map(|w| format!("the words \"{w}\""))
+        .chain(facts.iter().map(|f| format!("{} {}", f.name, f.value)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The rules as a voter: the values in force of every stack classified,

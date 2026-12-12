@@ -313,6 +313,7 @@ fn read(
             derivative_id: None,
             why,
             unsure: false,
+            reasons: None,
         },
         &at(minute + 1),
     )
@@ -460,6 +461,7 @@ fn a_check_closes_into_a_status_on_its_results_and_their_parts() {
                     derivative_id: None,
                     why: None,
                     unsure: false,
+                    reasons: None,
                 },
                 &at(1),
             )
@@ -2387,6 +2389,7 @@ fn a_check_s_close_writes_nothing_of_a_result_made_from_a_sealed_stack() {
                     derivative_id: None,
                     why: None,
                     unsure: false,
+                    reasons: None,
                 },
                 &at(minute),
             )

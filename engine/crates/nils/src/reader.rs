@@ -357,6 +357,38 @@ pub(crate) fn why(
     if hidden {
         return blind_doc(store, stack, quasi).map(Some);
     }
+    Ok(evidence(store, stack, pack, quasi)?.map(|(doc, _)| doc))
+}
+
+/// The rules' evidence that decided an axis: the rule's own evidence of the
+/// value in force, else the rule's evidence the value came against.
+fn decider<'a>(rules: &[&'a Value], values: &[String]) -> Option<&'a Value> {
+    rules
+        .iter()
+        .find(|e| {
+            e["value"]
+                .as_str()
+                .is_some_and(|v| values.iter().any(|x| x == v))
+        })
+        .or_else(|| rules.first())
+        .copied()
+}
+
+/// An evidence line, and by axis whether its deciding rule gave the value
+/// in force ([`evidence`]).
+pub(crate) type Evidence = (Value, BTreeMap<String, bool>);
+
+/// [`why`]'s evidence line of one stack, never hidden, with, by axis,
+/// whether the rule it names as deciding (`decided`) gave the value in
+/// force, so that its facts and its `why` argue for that value; false
+/// where it gave another, as where a person decided otherwise than the
+/// rules (record 58 P1, amended 2026-12-12: the reason on a verify item).
+pub(crate) fn evidence(
+    store: &mut Store,
+    stack: i64,
+    pack: Option<&nils_pack::Pack>,
+    quasi: bool,
+) -> Result<Option<Evidence>, StoreError> {
     let d = store.dialect();
     let sql = format!(
         "SELECT pack, pack_version, {} FROM {} WHERE stack_id = {}",
@@ -453,6 +485,7 @@ pub(crate) fn why(
     let head = header(store, &[stack])?.remove(&stack).unwrap_or_default();
 
     let mut out_axes = Vec::new();
+    let mut in_force: BTreeMap<String, bool> = BTreeMap::new();
     for (axis, (values, confidence, tier)) in &axes {
         let names = crate::campaigns::value_names(pack, Some(axis));
         let ids: Vec<String> = values.iter().map(|v| named(&names, v)).collect();
@@ -491,15 +524,15 @@ pub(crate) fn why(
         // the rule that decided: the rule's own evidence of the value in
         // force, else the rule's evidence the value came against
         let rules: Vec<&Value> = rows.iter().filter(|e| e["author_kind"].is_null()).collect();
-        let decider = rules
-            .iter()
-            .find(|e| {
+        let decider = decider(&rules, values);
+        in_force.insert(
+            axis.clone(),
+            decider.is_some_and(|e| {
                 e["value"]
                     .as_str()
                     .is_some_and(|v| values.iter().any(|x| x == v))
-            })
-            .or_else(|| rules.first())
-            .copied();
+            }),
+        );
         let decided = decider.map(|e| {
             let (set, rule) = (
                 e["rule_set"].as_str().unwrap_or_default(),
@@ -672,7 +705,7 @@ pub(crate) fn why(
         .filter_map(|(f, _)| head.get(*f).map(|v| (f.to_string(), v.clone())))
         .filter(|(_, v)| !v.is_null())
         .collect();
-    Ok(Some(json!({
+    let doc = json!({
         "stack": stack,
         "pack": pack_name,
         "version": pack_version,
@@ -692,7 +725,8 @@ pub(crate) fn why(
         // record 55 F5: the post-contrast label the time rule gave the
         // stack, where it has one
         "contrast_label": crate::contrast::of_stack(store, stack)?,
-    })))
+    });
+    Ok(Some((doc, in_force)))
 }
 
 /// The ids as a list for `IN (...)`.
