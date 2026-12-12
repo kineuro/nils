@@ -707,6 +707,7 @@ values:
     detection:
       exclusive: has_nd
   INV1:
+    why: 'an original image named for MP2RAGE and inverted under 1,800 ms, or a name such as INV1 or inversion 1, makes the first, short-inversion image of the pair'
     terms: ['first inversion', 'MP2RAGE INV1']
     description: 'The first, short-inversion image of an MP2RAGE as acquired. No base contrast and no anatomy image on its own; the UNI computed from both inversions is the T1-weighted image.'
     keywords:
@@ -716,6 +717,7 @@ values:
     detection:
       exclusive: is_mp2rage_inv1
   INV2:
+    why: 'an original image named for MP2RAGE and inverted at 1,800 ms or later, or a name such as INV2 or inversion 2, makes the second, long-inversion image of the pair'
     terms: ['second inversion', 'MP2RAGE INV2']
     description: 'The second, long-inversion image of an MP2RAGE as acquired, close to a proton-density image. No base contrast.'
     keywords:
@@ -728,6 +730,7 @@ values:
   # Siemens writes `UNIFORM` on both, and dev-1 settled UniformDenoised
   # without Uniform on all three stacks that held both.
   Uniform:
+    why: 'a uniform image type (UNIFORM, or M\UNI), or a name such as UNI images or uniform image, makes the uniform image combined from two inversions; never its copy with the background noise suppressed'
     terms: ['UNI', 'uniform image', 'MP2RAGE UNI']
     description: 'The MP2RAGE uniform image (UNI): the two inversions combined into a bias-free T1-weighted image, with a noisy background. Computed by the scanner; the denoised UNI is Denoised.'
     requires: {not: is_uniform_denoised}
@@ -739,6 +742,7 @@ values:
     detection:
       exclusive: has_uniform
   UniformDenoised:
+    why: 'a derived uniform-image type named UNI-DEN, or a name such as UNI-DEN or uniden, makes the uniform-contrast image with its background noise suppressed'
     terms: ['UNI-DEN', 'UNI denoised', 'MP2RAGE UNI-DEN']
     description: 'The denoised MP2RAGE uniform image (UNI-DEN), stored as Denoised: the UNI with its background noise suppressed, the T1 most pipelines take from an MP2RAGE.'
     label: Denoised
@@ -754,6 +758,7 @@ values:
   # FSBB is Canon's, BSI Fujifilm's [MQ5, V1, V2, P4]. Whether GE's SWAN is
   # a SWI construct or only a SWI base, the sources disagree [P4, P5, V1].
   SWI:
+    why: 'a derived image with an SWI token in its image type, or a name such as SWI processed or SWI combined, makes the processed susceptibility-weighted image'
     terms: ['susceptibility weighted imaging', 'SWI', 'SWAN', 'SWIp', 'VenoBOLD', 'FSBB', 'eFSBB', 'BSI']
     description: 'The processed susceptibility-weighted image (magnitude times a phase mask), the image of an SWI acquisition a reader looks at; also SWAN, SWIp, VenoBOLD. Its magnitude, phase and minIP carry other constructs (none or Magnitude, Phase, MinIP).'
     keywords:
@@ -770,6 +775,7 @@ values:
   # meant (dev-1: a GE multi-echo gradient echo and a Siemens subtraction
   # were Phase by the word).
   Phase:
+    why: 'a phase component in the image type (P, PHASE, GE''s private phase type), or the word phase where it means no in or opposed phase, dynamic phase, phase contrast or phase encoding: a phase image; never a velocity-encoded image of a phase contrast'
     terms: ['phase', 'phase image']
     description: 'A phase image of a gradient echo: the raw phase of an SWI or multi-echo acquisition, a GE SWI filtered phase, and the phase of a synthetic MRI acquisition (most of them, filed working_scan). The axes do not tell a filtered phase from a raw one. Which acquisition a phase is of is asked by the stack field acquisition_family: swi for the phase of an SWI, symri for a synthetic MRI acquisition''s, stage for a STAGE''s. A phase-contrast velocity image is Velocity, not Phase.'
     # MRI pack 0.18.0: nor a phase contrast's velocity image (above).
@@ -783,6 +789,7 @@ values:
       exclusive: has_phase
   # R2* is 1/T2*, and a T2* map is a map of its own [P49, MQ15, V1]
   R2starmap:
+    why: 'an R2* token in the image type, or a name such as R2* or R2star map, makes an R2* map, the relaxation rate fitted over a multi-echo gradient echo''s echoes'
     terms: ['R2* map', 'R2star map', 'R2* relaxation rate map']
     description: 'An R2* map: the relaxation rate R2* (the reciprocal of T2*) fitted over the echoes of a multi-echo gradient echo. No base contrast.'
     keywords:

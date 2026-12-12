@@ -22,7 +22,7 @@ The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same
 ### Added
 
 - A `why:` on each of the 137 rules that had none, so every rule of the pack says in one plain sentence what it looks for and why that gives its value: the sentence a person checking an answer reads beside the value. No clause, value, order or confidence changed.
-- A `why:` on each of the 121 values the axis tables try (the `order` of `axes/technique.yml`, `modifier.yml`, `construct.yml` and `provenance.yml`), the sentence of the rule the loader makes for that value: what its header facts and words check, what it rules out, and where it matters which values are tried before it. No term, flag, order or description changed.
+- A `why:` on each of the 128 values the axis tables try (the 121 in the `order` of `axes/technique.yml`, `modifier.yml`, `construct.yml` and `provenance.yml`, and the seven construct values tried after it: INV1, INV2, Uniform, UniformDenoised, SWI, Phase and R2starmap), the sentence of the rule the loader makes for that value: what its header facts and words check, what it rules out, and where it matters which values are tried before it. No term, flag, order or description changed.
 
 ## [1.0.0-beta.30] - 2026-12-10
 
