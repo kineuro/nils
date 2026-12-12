@@ -81,6 +81,7 @@ rules:
         cite: 'an encrypted SyMRI product'
         source: quality
     set: {disposition: scanner_derived, convertible: 'no'}
+    why: 'an encrypted SyMRI map or synthetic contrast is still an image the scanner computed, though its encrypted pixels cannot be converted'
 
   # Pixels nothing downstream can read. It decides the conversion and nothing
   # else, so the rules below still say what the stack is for; it is first
@@ -89,6 +90,7 @@ rules:
     clauses:
       - {when: {axis: quality, is: Encrypted}, cite: Encrypted, source: quality}
     set: {convertible: 'no'}
+    why: 'encrypted pixels cannot be read by anything downstream, so the stack is never converted, whatever it is for'
 
   # The fingerprint's own reading of ImageType (§6): a screen capture, a
   # pasted report or an error image, whatever else it claims to be.
@@ -96,12 +98,14 @@ rules:
     clauses:
       - {when: {field: image_role, eq: not_an_image}, cite: not_an_image, source: image_role}
     set: {disposition: excluded, convertible: 'no'}
+    why: 'the image type reads as a screen capture, a pasted report or an error image: no image of a person, whatever else it claims'
 
   # What the class phase already ruled out.
   ruled_out:
     clauses:
       - {when: {axis: directory_type, is: excluded}, cite: excluded, source: directory_type}
     set: {disposition: excluded, convertible: 'no'}
+    why: 'a stack already ruled out as no image of a person, such as a screen capture or an error map, is excluded and never converted'
 
   # MRI pack 1.1.0 (record 55 C3): a picture made to be looked at
   # (rules/display.yml). An image, and convertible, and no material for an
@@ -112,6 +116,7 @@ rules:
     clauses:
       - {when: {axis: construct, is: DisplayComposite}, cite: DisplayComposite, source: construct}
     set: {disposition: display_composite, convertible: 'yes'}
+    why: 'a picture saved in colour for viewing is an image of a person but no material for an analysis: left out unless asked for'
 
   # A planning scan. An image, and convertible, and not raw material.
   # MRI pack 0.13.0: and a GE calibration scan (ASSET, `3D Calibration`),
@@ -122,6 +127,7 @@ rules:
     clauses:
       - {when: {axis: directory_type, is: localizer}, cite: localizer, source: directory_type}
     set: {disposition: scout, convertible: 'yes'}
+    why: 'a stack filed as a localizer is a planning scan: an image, and convertible, but not raw material, so no role takes it'
 
   # MRI pack 0.21.0: a calibration scan is an intermediate the scanner
   # uses for reconstruction, not an image to read (record 48, conventions
@@ -130,6 +136,7 @@ rules:
     clauses:
       - {when: {axis: provenance, is: Calibration}, cite: Calibration, source: provenance}
     set: {disposition: working_scan, convertible: 'no'}
+    why: 'a calibration scan, a coil-sensitivity or receive-field reference, is an intermediate the scanner uses for reconstruction, not an image to read'
 
   # MRI pack 1.6.0, the owner's ruling of 2026-12-06: a re-saved original
   # whose session also holds the PRIMARY image of the same series is a copy
@@ -141,6 +148,7 @@ rules:
     clauses:
       - {when: {axis: quality, is: Duplicate}, cite: 'a re-saved copy of a PRIMARY image its session holds', source: quality}
     set: {disposition: reformat, convertible: 'yes'}
+    why: 'a re-saved copy of an image its session also holds as the scanner wrote it (PRIMARY) is counted once, through that image: a reformat'
 
   # MRI pack 0.12.0, Nima's ruling (2026-09-28): "we can call them reformat
   # to know we should skip them". A stack tagged SECONDARY and never PRIMARY
@@ -172,6 +180,7 @@ rules:
         cite: 'secondary without primary'
         source: image_type
     set: {disposition: reformat, convertible: 'yes'}
+    why: 'an ImageType of SECONDARY and never PRIMARY is an image a workstation made from acquired images, so a reformat, unless it is a re-saved original'
 
   # §7.1, the case that proves the concept is needed. A SyMRI series that
   # names no product is the MDME container: a TI by TE by complex grid the
@@ -221,6 +230,7 @@ rules:
         cite: 'an MDME or QALAS acquisition as acquired'
         source: technique
     set: {disposition: working_scan, convertible: 'no'}
+    why: 'an MDME or QALAS image as acquired, or a SyMRI series naming no map or synthetic contrast, is the raw data the maps are fitted from'
 
   # And the rest of SyMRI: the synthetic contrasts and the quantitative maps,
   # which are ordinary images the reader has to be told the provenance of.
@@ -228,6 +238,7 @@ rules:
     clauses:
       - {when: {axis: provenance, is: SyMRI}, cite: SyMRI, source: provenance}
     set: {disposition: scanner_derived, convertible: 'yes'}
+    why: 'a SyMRI synthetic contrast or quantitative map is an ordinary image computed from the acquired images: scanner-derived'
 
   # A projection through a volume: made from images, by choosing along a ray.
   projection:
@@ -240,6 +251,7 @@ rules:
       # MRI pack 0.21.0
       - {when: {axis: construct, is: StdDevTime}, cite: StdDevTime, source: construct}
     set: {disposition: reformat, convertible: 'yes'}
+    why: 'an image resliced or projected from acquired images (provenance ProjectionDerived, a MIP or MinIP, a standard deviation along a ray or over time) is a reformat'
 
   # A workstation resliced a volume. v0 carries the same list under the name
   # `non_canonical_constructs` in its pick configuration, which is a
@@ -248,6 +260,7 @@ rules:
     clauses:
       - {when: {axis: construct, is: MPR}, cite: MPR, source: construct}
     set: {disposition: reformat, convertible: 'yes'}
+    why: 'an MPR is a plane resliced from a volume and holds nothing the volume does not: a reformat'
 
   # The scanner computed it from images it had just taken.
   derived_construct:
@@ -294,6 +307,7 @@ rules:
       # DeltaM and stay acquisitions.
       - {when: {axis: construct, is: DeltaM}, cite: DeltaM, source: construct}
     set: {disposition: scanner_derived, convertible: 'yes'}
+    why: 'an image the scanner computes from what it just acquired (a diffusion, perfusion, flow, quantitative or field map, an ASL difference, a chemical-shift image, an SWI) is scanner-derived'
 
   # And by provenance, for the reconstructions whose product has no construct
   # of its own.
@@ -313,6 +327,7 @@ rules:
         cite: 'ASLRecon and not M0'
         source: provenance
     set: {disposition: scanner_derived, convertible: 'yes'}
+    why: 'an image of provenance SWIRecon, STAGE, SubtractionDerived, PerfusionRecon or ASLRecon (not an ASL M0 scan) is one the scanner computed: scanner-derived'
 
   # What the scanner computed from images it had just taken and wrote with
   # no construct or provenance of its own to say so, read from the image
@@ -328,6 +343,7 @@ rules:
       - {flag: is_derived_moco, tier: stated}
       - {flag: is_subtraction, tier: stated}
     set: {disposition: scanner_derived, convertible: 'yes'}
+    why: 'the image type marks a motion-corrected copy of a run (MOCO, written DERIVED) or a subtraction (SUB): computed by the scanner, not acquired'
 
   # The pick borders study of 2026-10-10 (record 55, R2a; the design
   # repository's `studies/2026-10-10-pick-borders/`): a planning scan the

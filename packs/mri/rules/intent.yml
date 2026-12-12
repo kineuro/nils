@@ -42,22 +42,26 @@ rules:
     clauses:
       - {when: {axis: provenance, is: Localizer}, cite: Localizer, source: provenance}
     set: {directory_type: localizer}
+    why: 'a planning scan (provenance Localizer) is filed as a localizer, apart from the images an analysis reads'
 
   provenance_dwi:
     clauses:
       - {when: {axis: provenance, is: DTIRecon}, cite: DTIRecon, source: provenance}
     set: {directory_type: dwi}
+    why: 'an image of provenance DTIRecon, made by a diffusion tensor fit, is filed with the diffusion images'
 
   provenance_perf:
     clauses:
       - {when: {axis: provenance, is: PerfusionRecon}, cite: PerfusionRecon, source: provenance}
       - {when: {axis: provenance, is: ASLRecon}, cite: ASLRecon, source: provenance}
     set: {directory_type: perf}
+    why: 'an image of provenance PerfusionRecon or ASLRecon, a map computed from a perfusion or ASL run, is filed with the perfusion images'
 
   provenance_func:
     clauses:
       - {when: {axis: provenance, is: BOLDRecon}, cite: BOLDRecon, source: provenance}
     set: {directory_type: func}
+    why: 'an image of provenance BOLDRecon, a statistical map a console made from a BOLD run, is filed with the functional images'
 
   # Pack 0.9.0: a BOLD time series is RawRecon, so its technique says func
   # where the provenance no longer does.
@@ -65,6 +69,7 @@ rules:
     clauses:
       - {when: {axis: technique, is: BOLD-EPI}, cite: BOLD-EPI, source: technique}
     set: {directory_type: func}
+    why: 'a BOLD-EPI time series is a functional run, filed with the functional images'
 
   construct_dwi:
     clauses:
@@ -77,6 +82,7 @@ rules:
         cite: 'a diffusion-derived construct'
         source: construct
     set: {directory_type: dwi}
+    why: 'an ADC, eADC, FA or Trace image is computed from diffusion-weighted images, so it is filed with the diffusion images'
 
   construct_perf:
     clauses:
@@ -96,6 +102,7 @@ rules:
         cite: 'a perfusion-derived construct'
         source: construct
     set: {directory_type: perf}
+    why: 'a perfusion map (CBF, CBV, MTT, Tmax, TTP, PBP or K2), an ASL difference (DeltaM) or its M0 scan is filed with the perfusion images'
 
   construct_fmap:
     clauses:
@@ -103,6 +110,7 @@ rules:
       # MRI pack 0.11.0: a reversed-phase EPI reference (BIDS fmap/_epi)
       - {when: {axis: construct, is: FieldmapRef}, cite: FieldmapRef, source: construct}
     set: {directory_type: fmap}
+    why: 'a B0 field map or a reversed-phase EPI reference is made for distortion correction, so it is filed with the field maps'
 
   # v0 also has a PhaseMap rule here. It is unreachable: no construct of that
   # name exists in its vocabulary and none was ever written, in 518,365
@@ -118,6 +126,7 @@ rules:
         cite: 'in-phase and out-of-phase without a Dixon output'
         source: construct
     set: {directory_type: fmap}
+    why: 'a stack holding both an in-phase and an opposed-phase echo, with no water or fat image, is a dual-echo field map, filed with the field maps'
 
   text_func:
     clauses:
@@ -133,11 +142,13 @@ rules:
         cite: 'a functional word beside an echo-planar readout'
         source: text
     set: {directory_type: func}
+    why: 'a functional word (BOLD, fMRI, resting state, task, retinotopy) beside an echo-planar readout marks a functional run'
 
   base_dwi:
     clauses:
       - {when: {axis: base, is: DWI}, cite: DWI, source: base}
     set: {directory_type: dwi}
+    why: 'an image of base DWI, a diffusion series or a map computed from one, is filed with the diffusion images'
 
   base_perf:
     clauses:
@@ -145,6 +156,7 @@ rules:
       # MRI pack 1.2.0: an ASL label or control image (ruling 17, Q4).
       - {when: {axis: base, is: ASL}, cite: ASL, source: base}
     set: {directory_type: perf}
+    why: 'an image of base PWI or ASL, a perfusion run, its maps or an ASL label or control image, is filed with the perfusion images'
 
   # v0 guards this with `not (modifiers & {DSC, DCE, ASL})`, and none of those
   # three is a value of its modifier axis, so the guard can never block and
@@ -166,6 +178,7 @@ rules:
         cite: 'a tissue contrast'
         source: base
     set: {directory_type: anat}
+    why: 'an image weighted for a tissue contrast (T1w, T2w, PDw, T2*w, SWI, MTw, T1rho or T2rho) is filed with the anatomical images'
 
   construct_swi:
     clauses:
@@ -177,6 +190,7 @@ rules:
         cite: 'a susceptibility output'
         source: construct
     set: {directory_type: anat}
+    why: 'a QSM, MinIP or Magnitude image with no base is still an image of the anatomy, so it is filed with the anatomical images'
 
   construct_quant:
     clauses:
@@ -193,6 +207,7 @@ rules:
         cite: 'a quantitative map'
         source: construct
     set: {directory_type: anat}
+    why: 'a quantitative map (T1map, T2map, PDmap, R1map, R2map, B1map or Qmap) is filed with the anatomical images, as BIDS files a T1 map'
 
   construct_synthetic:
     clauses:
@@ -208,6 +223,7 @@ rules:
         cite: 'a synthetic contrast'
         source: construct
     set: {directory_type: anat}
+    why: 'a contrast synthesised from the quantitative maps of a synthetic MRI exam is filed with the anatomical images, as an acquired one is'
 
   construct_dixon:
     clauses:
@@ -218,6 +234,7 @@ rules:
         cite: 'a Dixon output'
         source: construct
     set: {directory_type: anat}
+    why: 'a Water or Fat image, the water or fat signal separated by chemical shift, is filed with the anatomical images'
 
   provenance_anat:
     clauses:
@@ -226,3 +243,4 @@ rules:
       - {when: {axis: provenance, is: ProjectionDerived}, cite: ProjectionDerived, source: provenance}
       - {when: {axis: provenance, is: SubtractionDerived}, cite: SubtractionDerived, source: provenance}
     set: {directory_type: anat}
+    why: 'an image of provenance SWIRecon, SyMRI, ProjectionDerived or SubtractionDerived that nothing else placed is filed with the anatomical images'
