@@ -77,6 +77,7 @@ values:
   # MRI pack 0.16.0: nor a Siemens acquired diffusion image, whose protocol
   # is named for the ADC map it also makes (flags.yml, dev-4 H4).
   ADC:
+    why: 'an ADC image type, GE''s Diffusion Coefficient or isoADC label, or a name such as ADC or apparent diffusion coefficient makes an ADC map; never an exponential ADC, GE''s Average DC, or an acquired diffusion image whose word ADC is its protocol''s'
     terms: ['apparent diffusion coefficient', 'ADC map']
     # MRI pack 0.18.0: nor any acquired diffusion image whose protocol, not
     # its own name, says ADC (sealed-1 A11).
@@ -95,6 +96,7 @@ values:
       # MRI pack 1.0.1 (Q3): or GE's output label `isoADC` (section 27).
       combination: [ge_adc_by_name_or_label]
   eADC:
+    why: 'an exponential apparent diffusion coefficient by its image type (EADC, Siemens EXP), GE''s ExpAtt label, or a name such as eADC or exp attenuation'
     terms: ['exponential ADC', 'eADC']
     keywords:
       - eadc
@@ -107,6 +109,7 @@ values:
       # MRI pack 1.0.1 (Q3): or GE's output label `ExpAtt` (section 27).
       combination: [eadc_by_words_or_label]
   FA:
+    why: 'an FA image type, GE''s FA output label, a derived image whose name begins FA, or a name such as FA map or fractional anisotropy makes a fractional anisotropy map'
     terms: ['fractional anisotropy', 'FA map', 'color FA', 'colFA']
     keywords:
       - fractional anisotropy
@@ -120,6 +123,7 @@ values:
   # MRI pack 0.11.0: not on a map, whose protocol name may still say
   # `3scan_trace` (Siemens `ep2d_diff_3scan_trace_ADC` was ADC and Trace).
   Trace:
+    why: 'a TRACEW image type, a vendor''s isotropic mark or a name such as trace makes the trace-weighted diffusion image; never one typed as a diffusion map, nor an acquired b=0 image named for the trace'
     terms: ['trace weighted', 'TRACEW', 'isotropic DWI', 'combined b', 'DIFFUSION_ISO']
     description: 'The trace-weighted (isotropic) diffusion image the scanner computes over the directions, read clinically as the DWI (Siemens TRACEW, Philips and GE isotropic). A Siemens trace series often holds its b0 images in the same stack, whose b value then reads 0.'
     # MRI pack 0.24.0: nor a b=0 image named for the trace its series makes
@@ -144,6 +148,7 @@ values:
       exclusive: has_trace
       combination: [trace_image]
   MD:
+    why: 'a name such as mean diffusivity or MD map, or GE''s AvDC or Average DC, makes a mean diffusivity map'
     terms: ['mean diffusivity']
     keywords:
       - mean diffusivity
@@ -153,6 +158,7 @@ values:
     detection:
       combination: [md_named]
   CBF:
+    why: 'a CBF token in the image type, or a name such as CBF, rCBF or blood flow, makes a cerebral blood flow map'
     terms: ['cerebral blood flow', 'rCBF']
     keywords:
       - cbf
@@ -162,6 +168,7 @@ values:
     detection:
       exclusive: has_cbf
   CBV:
+    why: 'a CBV token in the image type, or a name such as CBV, rCBV or blood volume, makes a cerebral blood volume map'
     terms: ['cerebral blood volume', 'rCBV']
     keywords:
       - cbv
@@ -171,6 +178,7 @@ values:
     detection:
       exclusive: has_cbv
   MTT:
+    why: 'an MTT token in the image type, or a name such as MTT or mean transit time, makes a mean transit time map'
     terms: ['mean transit time']
     keywords:
       - mtt
@@ -179,6 +187,7 @@ values:
     detection:
       exclusive: has_mtt
   Tmax:
+    why: 'a Tmax token in the image type, or a name such as Tmax or time to max, makes a time-to-maximum map'
     terms: ['time to maximum', 'Tmax']
     keywords:
       - tmax
@@ -187,6 +196,7 @@ values:
     detection:
       exclusive: has_tmax
   TTP:
+    why: 'a TTP token in the image type, or a name such as TTP or time to peak, makes a time-to-peak map'
     terms: ['time to peak']
     keywords:
       - ttp
@@ -199,6 +209,7 @@ values:
   # peak-signal-drop surrogate, not CBV); Cercare K2 (leakage) ... have no
   # value"). On the archive 15 PBP and 10 K2 or leakage stacks.
   PBP:
+    why: 'a PBP token in the image type, or a name such as PBP or percentage of baseline, makes a percentage of baseline at peak map, the peak signal drop of a DSC bolus'
     terms: ['percentage of baseline at peak', 'PBP', 'peak signal drop', 'percent signal recovery at peak']
     description: 'the percentage of baseline at peak of a DSC bolus: the peak signal drop relative to baseline (Siemens inline perfusion), a surrogate of blood volume and no CBV'
     requires: pbp_stated
@@ -208,6 +219,7 @@ values:
     detection:
       exclusive: pbp_stated
   K2:
+    why: 'a K2 or leakage token in the image type, or the name K2 or leakage on a DSC map that is no time series, never of an arterial spin labelling: the leakage coefficient of a DSC'
     terms: ['K2', 'leakage coefficient', 'leakage map', 'rLeakage', 'permeability surrogate']
     description: 'the leakage coefficient of a DSC (K2), from a leakage-corrected fit: contrast leaking out of the vessels'
     # Its keyword only where the flag holds: a DSC map, never an ASL.
@@ -221,6 +233,7 @@ values:
   # and the M0 scan, which BIDS names (`aslcontext` volume type `deltam`, the
   # suffix `m0scan`) and which had no construct of their own.
   DeltaM:
+    why: 'an arterial spin labelling image typed subtraction or t-test, GE''s PERFUSION_ASL or PW pass, Philips'' perfusion-typed image of one, or a name such as deltaM: the label-control difference; never a blood-flow map or GE Silent MRA'
     terms: ['perfusion-weighted image', 'PWI (ASL)', 'deltaM', 'label-control difference', 'ASL subtraction', 'PERFUSION_ASL']
     description: 'the ASL perfusion-weighted image: control minus label, subtracted by the scanner (BIDS aslcontext deltam)'
     keywords:
@@ -230,6 +243,7 @@ values:
     detection:
       exclusive: is_asl_difference
   M0:
+    why: 'the proton-density pass of a GE arterial spin labelling by its header, or a name such as M0 on an arterial spin labelling, echo-planar, 3D or spiral-readout series: the M0 scan; never a map, synthetic image or GE Silent MRA'
     terms: ['M0 scan', 'm0scan', 'proton density reference', 'ASL PD pass', 'equilibrium magnetisation image']
     description: 'the ASL M0 (equilibrium magnetisation) scan a CBF quantification divides by (BIDS m0scan)'
     # MRI pack 0.21.0: never GE's Silent MRA, which writes the ASL token on
@@ -240,6 +254,7 @@ values:
     detection:
       exclusive: is_asl_m0_stated
   Water:
+    why: 'the water part of a fat-water separation by its header (a WATER or W token, the DIXW scan option, GE''s WATER: prefix) or a name such as water only or water image; a gradient-echo planning scan''s name does not count'
     terms: ['Dixon water', 'water only']
     description: 'The water-only image of a Dixon separation (fat removed), usually the image read as fat suppressed. Scanner-derived; its modifiers hold Dixon.'
     # MRI pack 1.2.1: never from the words of a gradient-echo scout, whose
@@ -254,6 +269,7 @@ values:
     detection:
       exclusive: has_water
   Fat:
+    why: 'the fat part of a fat-water separation by its header (a FAT or F token, the DIXF scan option, GE''s FAT: prefix) or a name such as fat only or fat image; a gradient-echo planning scan''s name does not count'
     terms: ['Dixon fat', 'fat only']
     description: 'The fat-only image of a Dixon separation. Scanner-derived; its modifiers hold Dixon.'
     # MRI pack 1.2.1: never from the words of a gradient-echo scout, whose
@@ -268,6 +284,7 @@ values:
     detection:
       exclusive: has_fat
   InPhase:
+    why: 'an in-phase token in the image type (IN_PHASE, or IP outside GE''s MIN IP), a name such as InPhase, or a Siemens gradient echo with no part token named for in-phase and opposed-phase echoes (in-opp, opposed) at its field''s in-phase echo time: the in-phase echo'
     terms: ['in phase', 'in-phase', 'IP']
     description: 'The in-phase echo of a Dixon or dual-echo gradient echo, where water and fat signal add: a magnitude image, not a phase image.'
     keywords:
@@ -280,6 +297,7 @@ values:
       exclusive: has_in_phase
       combination: [siemens_in_phase_echo]
   OutPhase:
+    why: 'an opposed-phase token in the image type (OUT_PHASE, OP, OPP_PHASE), a name such as OutPhase, or a Siemens gradient echo with no part token named for in-phase and opposed-phase echoes (in-opp, opposed) at its field''s opposed-phase echo time: the opposed-phase echo'
     terms: ['opposed phase', 'out of phase', 'out-phase', 'OP']
     description: 'The opposed-phase echo of a Dixon or dual-echo gradient echo, where water and fat signal cancel: a magnitude image, not a phase image.'
     keywords:
@@ -300,6 +318,7 @@ values:
   # `QMAP T1`, `QMAP T2` and `QMAP PD` apart since it was written and read
   # none of the three.
   T1map:
+    why: 'a T1 map by its image type (T1MAP, T1 MAP, a quantitative-map token with T1; never the T1 MAP an old Philips gradient-echo acquisition writes), a Siemens MOLLI inline map, or a name such as T1map: a T1 relaxation map'
     terms: ['T1 map', 'T1 mapping', 'T1 relaxometry']
     description: 'A T1 relaxation map: from synthetic MRI, an MP2RAGE, an inline mapping sequence (MOLLI) or a variable flip angle fit. The provenance and technique say which; no base contrast.'
     group: QUANT_MAP
@@ -315,6 +334,7 @@ values:
       exclusive: has_t1_map
       combination: [qmap_t1_stated]
   T2map:
+    why: 'a T2 map by its image type (T2MAP, T2 MAP, a quantitative-map token with T2) or by a name such as T2map: a T2 relaxation map'
     terms: ['T2 map', 'T2 mapping', 'T2 relaxometry']
     group: QUANT_MAP
     priority: 2
@@ -327,6 +347,7 @@ values:
       exclusive: has_t2_map
       combination: [qmap_t2_stated]
   R1map:
+    why: 'an R1 token in the image type, or a name such as R1 map, makes an R1 (longitudinal relaxation rate) map'
     terms: ['R1 map']
     group: QUANT_MAP
     priority: 3
@@ -336,6 +357,7 @@ values:
     detection:
       exclusive: has_r1
   R2map:
+    why: 'an R2 token in the image type, or a name such as R2 map, makes an R2 (transverse relaxation rate) map'
     terms: ['R2 map']
     group: QUANT_MAP
     priority: 4
@@ -345,6 +367,7 @@ values:
     detection:
       exclusive: has_r2
   PDmap:
+    why: 'a proton density map by its image type (PDMAP, PD MAP, a quantitative-map token with PD) or a name such as PDmap or proton density map'
     terms: ['PD map', 'proton density map']
     group: QUANT_MAP
     priority: 5
@@ -358,6 +381,7 @@ values:
   # A file that says it is a quantitative map and not of what. Last of the
   # group, so it is what is left when no quantity was named.
   Qmap:
+    why: 'a quantitative-map token in the header (QMAP, or a multi-map one) that gives no T1, T2, R1, R2 or proton density quantity: a quantitative map of no named kind'
     terms: ['quantitative map', 'qMap']
     description: 'A quantitative map whose file does not say of what, or a tissue map of synthetic MRI (CSF, white or grey matter fraction).'
     group: QUANT_MAP
@@ -365,6 +389,7 @@ values:
     detection:
       combination: [is_qmap]
   SyntheticT1w:
+    why: 'a synthetic T1-weighted image type (T1W_SYNTHETIC, or T1 with SYNTHETIC), or a name such as synthetic T1, makes a synthetic T1-weighted image'
     terms: ['synthetic T1', 'SyMRI T1']
     keywords:
       - synthetic t1
@@ -373,6 +398,7 @@ values:
     detection:
       exclusive: has_t1_synthetic
   SyntheticT2w:
+    why: 'a synthetic T2-weighted image type (T2W_SYNTHETIC, T2 with SYNTHETIC, T2FLAIR), or a name such as synthetic T2, makes a synthetic T2-weighted image'
     terms: ['synthetic T2', 'SyMRI T2']
     keywords:
       - synthetic t2
@@ -381,6 +407,7 @@ values:
     detection:
       exclusive: has_t2_synthetic
   SyntheticFLAIR:
+    why: 'a synthetic FLAIR image type (T2FLAIR, T1FLAIR, T2W_FLAIR_SYNTHETIC), or a name such as synthetic FLAIR, makes a synthetic fluid-attenuated image'
     terms: ['synthetic FLAIR', 'SyMRI FLAIR']
     keywords:
       - synthetic flair
@@ -388,6 +415,7 @@ values:
     detection:
       exclusive: has_flair_synthetic
   SyntheticPDw:
+    why: 'a synthetic proton density image type (PDW_SYNTHETIC, or PD with SYNTHETIC) makes a synthetic proton density-weighted image'
     terms: ['synthetic PD', 'SyMRI PD']
     keywords:
       - synthetic pd
@@ -397,6 +425,7 @@ values:
   # MRI pack 0.18.0: only on a computed image: a clinical word on an
   # acquired one is no map (sealed-1 A11).
   MyelinMap:
+    why: 'a myelin token in the image type (MyC), or a name such as myelin or MWF on a computed or synthetic image, makes a myelin water fraction map'
     terms: ['myelin water fraction', 'MWF', 'myelin map', 'MyC']
     description: 'A myelin water fraction or myelin correction map computed from quantitative data (synthetic MRI). A colour picture of it is DisplayComposite.'
     requires: {any: [has_myelin, is_derived, is_synthetic]}
@@ -408,6 +437,7 @@ values:
     detection:
       exclusive: has_myelin
   QSM:
+    why: 'a susceptibility token in the image type (QSM, SUSCEPTIBILITY), or a name such as QSM or chi map, makes a quantitative susceptibility map'
     terms: ['quantitative susceptibility mapping', 'susceptibility map', 'QSM']
     description: 'A quantitative susceptibility map computed from the phase of a gradient echo. A stack holding Phase beside QSM is the source phase of a QSM protocol, not the map.'
     keywords:
@@ -419,6 +449,7 @@ values:
   # MRI pack 0.12.0: not a minimum projection, whose `minip` holds the
   # keyword `mip` (dev-1: three SWI minIPs were MIP and MinIP).
   MIP:
+    why: 'a maximum intensity projection by its image type (MIP, MAX_IP, a vascular or phase-contrast projection, a collapse, a thick-slab maximum) or a name such as MIP or max IP; never a minimum projection, a GE 2D phase-contrast collapse, a slice whose protocol alone says MIP, a Siemens CSA reformat image or a Philips volume of thin slices'
     terms: ['maximum intensity projection', 'MIP']
     description: 'A maximum intensity projection, mostly of an angiogram (TOF, CE-MRA, phase contrast) or a post-contrast 3D T1. A projection, so disposition reformat, whether the scanner made it inline or a workstation did.'
     # MRI pack 0.18.0: nor a slice whose protocol, not its own name, says
@@ -436,6 +467,7 @@ values:
     detection:
       exclusive: is_mip
   MinIP:
+    why: 'a minimum projection by its image type (MINIP, MNIP, MINIMUM, MIN IP), Siemens'' mIP_Images, or a name such as minIP or min IP; never a Siemens CSA reformat image, nor one typed as a maximum projection only'
     terms: ['minimum intensity projection', 'mIP', 'MinIP']
     description: 'A minimum intensity projection through thick slabs, mostly of an SWI image (the venogram). A projection, so disposition reformat even when the scanner made it.'
     # MRI pack 0.21.0: nor a Siemens `CSA MPR` image (case 3).
@@ -453,6 +485,7 @@ values:
   # a minimum projection (the deep research, case 35: "no construct fits";
   # 2 archive stacks, on a TOF).
   StdDevProj:
+    why: 'a standard deviation projection in the image type (Siemens STDDEV_COR, STDDEV_SAG, STDDEV_TRA): each pixel the standard deviation of the voxels along the ray'
     terms: ['standard deviation projection', 'STDDEV projection', 'SD projection']
     description: 'a standard deviation projection through a volume, each pixel the standard deviation of the voxels along the ray'
     detection:
@@ -462,6 +495,7 @@ values:
   # spatial projection (record 48, conventions round 3, case 4; a value the
   # vocabulary lacked).
   StdDevTime:
+    why: 'a Siemens standard deviation token in the image type (STDDEV, over time or bare) makes the voxelwise standard deviation over a series'' measurements, a temporal map and no projection'
     terms: ['standard deviation over time', 'temporal standard deviation', 'Std-Dev-Time', 'STDDEV_TIME', 'tSD map']
     description: 'the voxelwise standard deviation over the measurements or time points of a series, a temporal map and no spatial projection'
     detection:
@@ -472,6 +506,7 @@ values:
   # the rules would have made MIP and MPR). And the plane of a Philips
   # reformat (flags.yml, `is_projection_plane`).
   MPR:
+    why: 'a reformat by its image type (MPR, REFORMATTED, a 3D-card range, a workstation''s thick-slab average) or name (multiplanar reformat, or MPR or another plane than its protocol''s on a derived image); never a maximum, minimum or standard deviation projection, nor a position display'
     terms: ['multiplanar reformat', 'MPR', 'reformat']
     description: 'A plane resliced from a volume (multiplanar reformat) by the console or a workstation: another orientation of an image the visit already holds. Disposition reformat; left out unless the words ask for reformats.'
     # MRI pack 0.18.0: nor a standard deviation projection.
@@ -492,6 +527,7 @@ values:
   # 816; or its name), and the EPI of reversed phase encoding a distortion
   # correction pairs with a run (BIDS `func/_sbref`, `fmap/_epi`).
   SBRef:
+    why: 'a gradient-echo echo-planar run of a few volumes and no diffusion, named SBRef or (Siemens) numbered 1000 or more, or a spin-echo or diffusion echo-planar run named SBRef: a single-band reference'
     terms: ['single-band reference', 'SBRef', 'single band reference']
     description: 'the single-band reference image of a multiband EPI run (BIDS sbref)'
     # MRI pack 0.18.0: or a diffusion run's SBRef (flags.yml,
@@ -503,6 +539,7 @@ values:
       exclusive: is_sbref_numbered
       combination: [diffusion_sbref]
   FieldmapRef:
+    why: 'an acquired echo-planar run of a few volumes, neither diffusion, labelling, DSC, susceptibility nor single-band reference, named for distortion correction (pepolar, topup, reverse, AP, PA), or a b=0 run named for its phase-encoding direction: the reference a distortion correction pairs with a run'
     terms: ['reverse phase-encoding EPI', 'blip-up blip-down', 'pepolar', 'TOPUP reference', 'EPI field map']
     description: 'an EPI of a few volumes with the phase encoding reversed, for distortion correction (BIDS fmap epi)'
     requires: is_epi_fieldmap_ref
@@ -522,6 +559,7 @@ values:
   # A reversed-phase EPI reference is FieldmapRef, not a B0 map, whatever it
   # is named (MRI pack 0.11.0).
   B0map:
+    why: 'a B0 or field map in the image type, or a name such as B0 map or field map, makes a B0 field map; never an echo-planar distortion reference, nor a field map''s magnitude-component echo'
     terms: ['B0 map', 'field map', 'fieldmap']
     description: 'A B0 field map, or the phase difference of a dual-echo gradient echo that measures it, for distortion correction. Its magnitude echoes are images and carry no B0map.'
     # MRI pack 0.18.0: nor the magnitude echo of a field map (sealed-1 A11).
@@ -536,6 +574,7 @@ values:
   # `FLIP ANGLE MAP` reaches this through `has_b1_map`: a flip angle map is
   # a B1 map in degrees, and BIDS gives the two one suffix.
   B1map:
+    why: 'a B1 or flip angle map in the image type, or a name such as B1 map, makes a transmit field map'
     terms: ['B1 map', 'flip angle map']
     description: 'A transmit field (B1) map or flip angle map, for correcting flip angle errors in quantitative imaging.'
     keywords:
@@ -551,6 +590,7 @@ values:
   # flag nothing read. A whole-spine composed image and the station images it
   # was stitched from agree on every other axis there is.
   Composed:
+    why: 'a composed image type (COMPOSED, COMPOSITE, a COMP_ token, Siemens'' MULTIECHOCOMBINED) or a name such as MobiView, composed or composing: one image built out of several, such as stations stitched together'
     terms: ['composed', 'composite', 'composing', 'stitched']
     description: 'One image stitched from several stations, mostly a whole spine (Siemens composing, Philips MobiView). A reformat made from the station images, which are the acquisitions and agree with it on every other axis.'
     # MRI pack 0.14.0: or Philips' MobiView (flags.yml).
@@ -563,6 +603,7 @@ values:
   # all, so without this nothing separates them: 308 colliding names, 931
   # stacks.
   EchoCombined:
+    why: 'a MEAN token in the image type: an image combined over the echoes of a multi-echo acquisition, written as a series of its own beside the echoes'
     terms: ['echo combined', 'combined echoes']
     description: 'An image combined over the echoes of a multi-echo acquisition and written as a series of its own beside the per-echo images (ImageType MEAN): a combined SWI, minIP or magnitude. Counting it with the echoes counts one acquisition more than once.'
     detection:
@@ -574,6 +615,7 @@ values:
   # image of its 3D GRASE ASL, the label-control subtraction that is the
   # series' own image, and 249 of them were a t test map (record 41).
   TTestMap:
+    why: 'a TTEST token in the image type, outside any arterial spin labelling output (a subtraction, a perfusion-weighted image or a blood-flow map), makes a statistical map the console computed'
     terms: ['t-test map', 't map', 'statistical map']
     description: 'A statistical map the console computed from a series (a t-test of a functional run), not an image of anatomy. An ASL subtraction that the scanner marks with a t-test token is DeltaM, not this.'
     # MRI pack 0.18.0: nor on any ASL output, the subtraction or a map, with
@@ -587,6 +629,7 @@ values:
   # the words say velocity on a phase contrast; a phase image that says
   # nothing more stays Phase.
   Velocity:
+    why: 'a phase-contrast image typed VELOCITY or named for velocity or VENC, or a Siemens velocity-encoded FLASH''s phase-difference image; never a magnitude image, nor a GE Inhance velocity series'
     terms: ['velocity', 'velocity image', 'velocity map', 'flow velocity', 'VENC image']
     # MRI pack 1.2.2: never from the words of a gradient-echo scout, whose
     # name is the series it plans (flags.yml, section 29); the header still decides.
@@ -600,11 +643,13 @@ values:
   # velocity component nor a tissue magnitude (record 48, conventions round
   # 3, case 5; a value the vocabulary lacked).
   Speed:
+    why: 'a Philips image typed PCA that carries no further component or projection token: the phase-contrast angiogram, a speed image'
     terms: ['speed image', 'phase contrast angiogram', 'PCA angiogram', 'complex difference', 'flow speed']
     description: 'the angiogram of a phase-contrast acquisition: the magnitude of the velocity vector or the complex difference, neither a signed velocity component nor a tissue magnitude'
     detection:
       exclusive: pc_speed_image
   Magnitude:
+    why: 'the magnitude component: Philips'' phase-contrast magnitude (M_PCA), a Siemens mean magnitude over the echoes of a multi-echo gradient echo, or a name such as magnitude image or magnitude only'
     terms: ['magnitude', 'magnitude image']
     description: 'The magnitude component, written where the header or a route names it: Siemens SWI, gradient-echo, MEDIC and ASL images, synthetic MRI raw images, Philips echo-combined GRE and phase contrast. Most makers write no component on a plain magnitude, so never require Magnitude to find a magnitude image. The magnitude of an SWI acquisition is asked by the stack field acquisition_family (swi), with base T2starw, not by this construct.'
     keywords:
@@ -618,6 +663,7 @@ values:
     detection:
       exclusive: pc_magnitude_image
   Real:
+    why: 'a real component in the image type (REAL, R), GE''s private real type on an acquired MAGiC image, a Siemens inversion-recovery reslice named for its phase-sensitive or true inversion recovery, or a name such as real image: the real part of the complex signal'
     terms: ['real', 'real part']
     description: 'The real part of the complex signal: a phase-sensitive (PSIR) inversion recovery, the real image of a GE synthetic MRI raw acquisition, or a gradient-echo component. Not a word for an acquired image.'
     keywords:
@@ -631,6 +677,7 @@ values:
     detection:
       exclusive: real_component
   Imaginary:
+    why: 'an imaginary component in the image type (IMAGINARY, I), or a name such as imaginary image, makes the imaginary part of the complex signal'
     terms: ['imaginary', 'imaginary part']
     description: 'The imaginary part of the complex signal of a gradient or spin echo, written beside the real part; rarely an image to read.'
     keywords:
@@ -639,11 +686,13 @@ values:
     detection:
       exclusive: has_imaginary
   ORIG:
+    why: 'a name that begins ORIG marks GE''s unfiltered original, exported beside its console-filtered copy'
     terms: ['original']
     description: 'GE''s unfiltered original, exported beside a filtered copy of the same series (its name begins ORIG). An acquisition; not a sign of an original acquisition in general.'
     detection:
       exclusive: is_ge_orig
   Filtered:
+    why: 'a derived copy whose name begins Filtered or with GE''s FL: prefix, or a Siemens Image Filter copy, makes an image passed through a console filter'
     terms: ['filtered']
     description: 'A copy of an image passed through an image filter on the console (GE FL: images, a Siemens Image Filter copy, Elscint enhanced). A display filter only: never the high-pass filtered phase of an SWI, which is construct Phase.'
     # MRI pack 0.13.0: or Elscint's enhancement filter and GE's `FL:`
@@ -652,6 +701,7 @@ values:
       exclusive: is_ge_filtered
       combination: [is_filtered_named]
   ND:
+    why: 'an ND token in the image type marks an image that was not distortion corrected'
     terms: ['no distortion correction', 'not distortion corrected']
     description: 'The image was not distortion corrected (ImageType ND), often exported beside a corrected copy. A mark beside the other constructs, not an image type of its own.'
     detection:

@@ -36,6 +36,7 @@ order:
 
 values:
   SyMRI:
+    why: 'a synthetic or multi-map image type, a multi-dynamic multi-echo or 3D-QALAS acquisition, or a name such as SyMRI, MAGiC or synthetic, unless an acquired GE series states another pulse sequence: made by synthetic MRI'
     terms: ['synthetic MRI', 'MAGiC', 'SyMRI', 'SyntAc']  # SyntAc: Philips [P23, MQ19]
     description: 'Made by synthetic MRI software (SyMRI, GE MAGiC, Philips SyntAc): the quantitative T1, T2 and PD maps and the contrasts synthesised from them (synthetic T1w, T2w, FLAIR, DIR, PSIR, STIR), filed scanner_derived. Not the acquired MDME or QALAS images, which are RawRecon and working scans; every image of the acquisition has acquisition_family symri.'
     keywords:
@@ -60,6 +61,7 @@ values:
   # is a stretch)"; 73 archive stacks, pulse sequence `ksneuromix*`). The
   # EPIMix route reads both.
   NeuroMix:
+    why: 'an output of GE''s NeuroMix pulse sequence, or a series named NeuroMix: GE''s rapid multicontrast exam'
     terms: ['NeuroMix', 'ksneuromix']
     description: 'Made by GE NeuroMix, a rapid multicontrast exam of single-shot EPI and single-shot fast spin echo blocks: each of its outputs (T1-FLAIR, T1w, T2-FLAIR, T2w, T2*w, SWI, diffusion with trace and ADC), each a stack of its own with acquisition_family mix. The blocks are original acquisitions; the trace and ADC are scanner_derived.'
     keywords:
@@ -68,6 +70,7 @@ values:
     detection:
       combination: [neuromix_psd]
   EPIMix:
+    why: 'an output of GE''s EPIMix pulse sequence, or a series named for it (EPIMix, MIX2, MIX3): GE''s rapid multicontrast echo-planar exam'
     terms: ['EPIMix']
     description: 'Made by GE EPIMix, a rapid multicontrast exam of echo-planar blocks: each of its outputs (T1-FLAIR, T2-FLAIR, T2w, T2*w, diffusion with trace and ADC), each a stack of its own with acquisition_family mix. The blocks are original acquisitions; the trace and ADC are scanner_derived.'
     keywords:
@@ -81,6 +84,7 @@ values:
     detection:
       combination: [epimix_psd]
   STAGE:
+    why: 'a name such as STAGE on an image not written ORIGINAL, or on an acquired Siemens gradient echo, makes it STAGE''s: strategically acquired gradient echo'
     terms: ['strategically acquired gradient echo']
     description: 'What STAGE (strategically acquired gradient echo) computed from its echoes, filed scanner_derived. Not the echoes as acquired, which are RawRecon; every image of a STAGE acquisition has acquisition_family stage.'
     # MRI pack 0.21.0: only STAGE's computed outputs; an echo it acquired,
@@ -93,6 +97,7 @@ values:
   # MRI pack 0.18.0: never a DSC EPI, whatever its words say (flags.yml,
   # `dsc_not_swi`; sealed-1 A2, the deep research, case 18).
   SWIRecon:
+    why: 'a susceptibility-weighted sequence or image type, or a name such as SWAN, VenBOLD, FSBB or susceptibility: computed from a susceptibility acquisition; never an echo-planar DSC or time series lacking a susceptibility image type, nor a position display'
     terms: ['SWI reconstruction', 'SWAN', 'SWI']
     description: 'What the scanner computed from a susceptibility acquisition: the processed SWI image itself, a QSM or an R2* map, filed scanner_derived. Not the SWI''s magnitude and phase, which are RawRecon, nor its minIP, which is ProjectionDerived, so this value alone finds the processed images only; every image of the acquisition has acquisition_family swi.'
     # MRI pack 0.25.0: never a position display, the planning picture of the
@@ -120,6 +125,7 @@ values:
   # never the acquisition itself. On the 2026-09-28 re-measures Philips
   # `dADC` maps and a GE DTI acquisition were DTIRecon.
   DTIRecon:
+    why: 'a tensor''s output: a fractional anisotropy, mean diffusivity or eigenvector map, an apparent diffusion map of a non-GE source named for a tensor or of six or more directions, or a derived image named DTI, tensor or apparent diffusion and not typed as a plain diffusion map; never an isotropic image'
     terms: ['diffusion reconstruction', 'tensor', 'DTI']
     description: 'Made by a diffusion tensor fit: FA, colour FA, MD and the tensor''s ADC and trace, filed scanner_derived. Not the diffusion run itself, nor the ADC and trace a scanner makes from a plain diffusion run, which are RawRecon with construct ADC or Trace.'
     requires:
@@ -144,6 +150,7 @@ values:
   # An ASL series' CBF map is ASLRecon (Nima's ruling, 2026-09-28), so the
   # DSC and DCE maps are this value's and an ASL's are not.
   PerfusionRecon:
+    why: 'a map of blood volume, blood flow, transit time, time to peak or leakage by its image type, or a name such as cerebral blood volume or mean transit time, never an arterial spin labelling one: computed from a dynamic contrast run'
     terms: ['perfusion reconstruction', 'perfusion maps']
     description: 'Made from a DSC or DCE perfusion run by the scanner or console: CBV, CBF, MTT, TTP, Tmax and the other maps, filed scanner_derived. Not the run itself or its motion-corrected copy, which are RawRecon; an ASL map is ASLRecon.'
     requires: {not: is_asl}
@@ -172,6 +179,7 @@ values:
   # MRI pack 0.11.0: Philips writes its difference image ORIGINAL though
   # the scanner computed it, so the DeltaM flag stands for derived.
   ASLRecon:
+    why: 'an arterial spin labelling header, or a name such as pCASL or arterial spin, on an image the scanner computed (written derived, a blood-flow map, a subtraction or t-test), or a label-control difference image'
     terms: ['ASL reconstruction', 'CBF from ASL']
     description: 'Made by the scanner from an arterial spin labelling acquisition: the difference (perfusion-weighted) image and the CBF map, filed scanner_derived. Not the label and control images or the M0, which are RawRecon.'
     requires: {any: [is_derived, has_cbf, is_subtraction, is_ttest, is_asl_difference]}
@@ -191,6 +199,7 @@ values:
   # says DERIVED; Siemens writes it ORIGINAL (1,759 stacks on the archive,
   # every one of them), so those are RawRecon.
   BOLDRecon:
+    why: 'an FMRI token in the image type (or its echo-planar token), or a name such as fMRI or resting state, on an image written derived or a t-test map: computed by the console from a functional run'
     terms: ['BOLD reconstruction', 'fMRI maps']
     description: 'Made by a console from a BOLD run: a t-test or other statistical map. Not the BOLD run itself or its motion-corrected copy, which are RawRecon.'
     requires: {any: [is_derived, is_ttest]}
@@ -206,11 +215,13 @@ values:
   # prescan reference acquired to support the reconstruction, not to be read
   # (record 48, conventions round 3, case 7; a value the vocabulary lacked).
   Calibration:
+    why: 'an acquired series named for calibration (cal included), coil sensitivity or prescan: a reference acquired to support reconstruction, not to be read'
     terms: ['calibration scan', 'ASSET calibration', 'ARC calibration', 'PURE calibration', 'coil sensitivity reference', 'SENSE reference scan', 'prescan normalize reference']
     description: 'A coil-sensitivity, receive-field or prescan reference image acquired to support reconstruction or correction, not for reading, filed as a working scan. Not a localizer.'
     detection:
       exclusive: calibration_scan
   Localizer:
+    why: 'a localizer, scout or position display by the header (a vendor''s automatic scout too), or by a planning name (localizer, scout, survey) or three-plane shape where each plane holds at most 5 slices; never a stitched composite not named for a survey'
     # MRI pack 0.13.0, Nima's ruling (2026-09-29): never a GE calibration
     # scan, which the words below would otherwise take (flags.yml).
     # MRI pack 0.18.0: nor Philips' MobiView without a survey word, a
@@ -250,6 +261,7 @@ values:
       # named `ÖSIKT` (dev-5's A10) (flags.yml, section 17).
       combination: [localizer_by_shape]
   ProjectionDerived:
+    why: 'a maximum, minimum or standard deviation projection or map, a reformat or a stitched composite of non-survey stations, by its image type or a name such as maximum intensity or multiplanar reformat: an image made from acquired ones; never a diffusion image typed as a projection, a GE 2D phase-contrast collapse or a composite''s subtraction'
     terms: ['projection', 'MIP', 'MinIP', 'MPR', 'reformat']
     description: 'Made from other images by reslicing, projecting or stitching them: an MPR, a MIP (also an MRA''s), a minIP (also an SWI''s venogram) or a composed whole-spine image, filed as a reformat and left out of a count unless reformats are asked. Its base and technique are its source''s; a projection of an SWI has acquisition_family swi. The acquisition an image belongs to is the stack field acquisition_family, not this axis.'
     # MRI pack 0.13.0: not Philips' isotropic diffusion image, which it
@@ -269,6 +281,7 @@ values:
     # SubtractionDerived with Composed (round 5, case 5; flags.yml, section 25).
     requires: {all: [{not: is_diffusion_projection}, {not: ge_pc_2d_collapse}, {not: subtraction_of_a_composite}]}
   SubtractionDerived:
+    why: 'a subtraction image type, or a name such as subtraction, SUB, difference or pre post, makes it one image minus another'
     terms: ['subtraction', 'SUB', 'post minus pre']
     description: 'One image minus another, computed by the scanner: a post-contrast minus pre-contrast subtraction, mostly of a contrast-enhanced angiography, filed scanner_derived.'
     keywords:

@@ -38,6 +38,7 @@ order:
 
 values:
   FLAIR:
+    why: 'a FLAIR sequence, option, synthetic type or name, or a spin echo inverted to null CSF (about 1,400 to 2,600 ms); never an inversion far from that null, a real-part inversion recovery, a prepared or turbo gradient echo by name or inversion alone, or an uninverted dual echo or sub-second TR named FLAIR'
     terms: ['fluid attenuated inversion recovery', 'dark fluid', 'darkfluid', 'T2 FLAIR', 'T1 FLAIR', 'FastFLAIR']  # GE [V1, V2]
     group: IR_CONTRAST
     priority: 1
@@ -79,6 +80,7 @@ values:
   # stays a keyword: a TIRM that says nothing of dark fluid is the short-TI
   # one, and one that does is a FLAIR, which wins the group.
   STIR:
+    why: 'a name such as STIR, short tau or TIRM, a synthetic STIR image type, or an inversion under 300 ms on a spin echo, unless also read as fluid-attenuated; never where the technique is MDME, nor a real-part inversion recovery or a Siemens spin echo named STIR with a fat-saturation option and no inversion'
     terms: ['short tau inversion recovery', 'short TI inversion recovery', 'FastSTIR']
     group: IR_CONTRAST
     priority: 2
@@ -101,6 +103,7 @@ values:
       exclusive: has_stir
       combination: [is_stir_by_ti]
   DIR:
+    why: 'a double inversion recovery by its image type, Philips'' Du-IR technique or a name such as DIR or double inversion; never the dir of a diffusion''s directions, nor a gradient-echo planning scan''s name'
     terms: ['double inversion recovery', 'double IR']
     group: IR_CONTRAST
     priority: 3
@@ -117,6 +120,7 @@ values:
     detection:
       exclusive: is_dir
   PSIR:
+    why: 'a PSIR image type, a name such as PSIR, or an inversion recovery reconstructed as its real-part image (Siemens R, Philips R_IR), which keeps the sign of the magnetisation; never an inversion recovery''s magnitude-component image not typed PSIR'
     terms: ['phase sensitive inversion recovery']
     group: IR_CONTRAST
     priority: 4
@@ -147,6 +151,7 @@ values:
   # prompt's MDME rule). dev-1 settled no modifier on all 18 MDME stacks the
   # rules gave IR.
   IR:
+    why: 'an inversion-recovery spin echo by its header, a spin echo inverted at 300 to 1,400 ms (away from the CSF null), or the name inversion recovery, where no more specific inversion contrast holds; never where the technique is MDME, nor a Siemens real-part inversion recovery'
     terms: ['inversion recovery', 'inversion prepared', 'IR prepared']
     description: 'An inversion recovery that is none of FLAIR, STIR, DIR or PSIR by its inversion time (a T1 inversion recovery, the magnitude of a real IR). Not every inversion: an MPRAGE''s inversion belongs to its technique.'
     group: IR_CONTRAST
@@ -164,6 +169,7 @@ values:
   # PROPELLER is rotating blades, a hybrid rather than radial in the strict
   # sense [MQ16]; RADAR is Hitachi's [V1, V2, S8]
   Radial:
+    why: 'rotating blades or a radial readout by the header (PROPELLER, BLADE, a radial layout, a zero echo time readout) or a name such as PROPELLER, BLADE or MultiVane; never a set of radial projection views, nor a PROPELLER named only in GE''s exam protocol'
     terms: ['PROPELLER', 'BLADE', 'MultiVane', 'JET', 'radial', 'RADAR']
     description: 'rotating blades (PROPELLER, BLADE) or radial k-space'
     group: TRAJECTORY
@@ -184,6 +190,7 @@ values:
       exclusive: is_radial
       combination: [radial_named]
   Spiral:
+    why: 'a spiral k-space trajectory in the header (GE''s spiral option, an enhanced object''s trajectory) or a name that says spiral'
     terms: ['spiral']
     group: TRAJECTORY
     priority: 2
@@ -200,6 +207,7 @@ values:
   # FSL_GEMS are the readout direction and never FatSat, and SAT_GEMS is
   # spatial saturation (parsers.yml, pack 0.9.0).
   FatSat:
+    why: 'a fat-saturation scan option (FS, SFS), or a name such as fatsat, SPAIR or ChemSat that does not switch it off (on Siemens also fs, unless the header gives an inversion, a water-excitation or a fat-water separation); a gradient-echo planning scan''s name does not count'
     terms: ['fat saturation', 'fat suppression', 'fat suppressed', 'fat sat', 'SPIR', 'SPAIR', 'ChemSat', 'FS', 'ASPIR', 'MSOFT', 'SINC', 'fettsat', 'fettsattigad']
     keywords:
       - fatsat
@@ -221,6 +229,7 @@ values:
     detection:
       exclusive: has_fat_sat
   WaterExcitation:
+    why: 'a water-excitation option (WE) in the scan options, or a name such as ProSet, WEX or WATS, marks water-selective excitation'
     terms: ['water excitation', 'ProSet', 'WE', 'PASTA']  # PASTA: Hitachi [V1, V2]
     label: WaterExc
     keywords:
@@ -233,6 +242,7 @@ values:
       exclusive: has_water_excitation
       combination: [wats_named]
   Dixon:
+    why: 'a chemical-shift separation by its header (a Dixon token or scan option, GE Flex, a Philips mDixon part, in-phase and opposed-phase tokens together) or a name such as Dixon, mDixon or IDEAL; a gradient-echo planning scan''s name does not count'
     # WFS is Canon's, WFOP and FatSep Hitachi's, FLEX GE's [V1, V2]
     terms: ['Dixon', 'mDIXON', 'IDEAL', 'LAVA-Flex', 'Flex', 'VIBE-Dixon', 'two-point Dixon', 'WFS', 'WFOP', 'FatSep', 'FLEX']
     description: 'A Dixon (chemical-shift) separation: on its water, fat, in-phase and opposed-phase images. An in-phase and opposed-phase pair from a plain dual-echo gradient echo has no Dixon.'
@@ -255,6 +265,7 @@ values:
       exclusive: has_dixon
       combination: [has_in_phase, has_out_phase]
   MT:
+    why: 'a magnetisation transfer pulse in the header (SequenceVariant MTC, an MT scan option) or a name such as MTC or magnetization transfer, unless the name switches it off: an added MT pulse'
     terms: ['magnetization transfer', 'MT pulse', 'MTC']
     description: 'A magnetisation transfer pulse added to the sequence (often on a TOF angiogram). An MT-weighted image is base MTw; this modifier does not make one.'
     # MRI pack 0.14.0: not where the words switch it off (`utan MTC`).
@@ -270,6 +281,7 @@ values:
   # as a substring is inside far more words than it means. A site whose
   # names are reliable may give the value words through an overlay.
   FlowComp:
+    why: 'flow compensation in the scan options (FC, or GE''s FC_SLICE_AX_GEMS or FC_FREQ_AX_GEMS) marks gradient moment nulling; a name alone never does, and an acquired multi-dynamic multi-echo image takes none'
     terms: ['flow compensation', 'flow comp', 'gradient moment nulling', 'GMN']
     # MRI pack 1.2.0 (record 55, rulings 17 and 18): no modifier on an MDME
     # image as acquired (Q5): GE MAGiC states flow compensation in its
@@ -278,6 +290,7 @@ values:
     detection:
       exclusive: has_flow_comp
   BlackBlood:
+    why: 'a name such as black blood, dark blood, DANTE or BB marks a preparation that darkens flowing blood'
     terms: ['black blood', 'dark blood', 'DANTE', 'vessel wall']
     keywords:
       - black blood
@@ -288,11 +301,13 @@ values:
     detection:
       combination: [black_blood_named]
   BrightBlood:
+    why: 'a name such as bright blood marks a preparation that keeps flowing blood bright'
     terms: ['bright blood']
     keywords:
       - bright blood
       - brightblood
   MoCo:
+    why: 'a motion-correction token in the image type, a registered copy named Reg - (Philips, or GE written derived), or a name such as MoCo or motion corrected marks a motion-corrected copy of a run'
     terms: ['motion corrected', 'MoCo']
     description: 'A motion-corrected or registered copy of a run the scanner wrote beside it (BOLD, DSC, DWI). Counting runs with it counts the run twice; leave MoCo out to count acquisitions.'
     keywords:
