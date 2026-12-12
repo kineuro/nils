@@ -609,7 +609,7 @@ value means in the pack: its first sentence, and the whole where it is longer.
 The rule's sentence is shown only where the pack that judged the stack is the
 pack served now. A value a person decided carries the person's own words where
 they gave them, never who they are, and a value the pack gave by default its
-meaning alone. On an A/B item each side has its own reason: the side the stack
+meaning and a mark that the default gave it (§12.3). On an A/B item each side has its own reason: the side the stack
 holds carries its decision's, and the other the words its source gave beside
 its meaning (an imported row's reasons, or on an audit's settle the reasons the
 rater kept with their answer, found through the draw); a side with no words
@@ -648,6 +648,25 @@ whose name is an ordinary word (convertible's `no`, base_basis's `name`) hides
 every sentence that uses the word, and the missing lines are a hint of their
 own; the monthly audit asks neither axis.
 
+Where no rule decided an axis, the pack's default gave the value (amended
+2026-12-12). A sign no rule recognises, such as a product's name in the series
+description, leaves the default standing, and the reader most needs to see
+that. The reason of the value the stack holds says so (`default`), with no
+facts, words or sentence, since no rule gave them; every other entry says no:
+a planted value, the side of an A/B axis the stack does not hold, and any other
+value.
+
+A plant never lands on an axis whose value the pack's default gave. The true
+decision there has no facts, words or sentence for a planted value to borrow,
+so a plant would show a value other than the default with no reason at all,
+which a true value seldom does, and give itself away. The asked axes are tried
+in the order the seed draws and such an axis is passed over; an item none of
+whose asked axes can be planted, each the default's or with no legal other
+value, is not planted, and neither is a one-axis question on the default's
+axis. Which axes the default gave is read from the stack's evidence line by
+the same test that marks the reason, when the plant is fixed; a plant already
+fixed is kept as it was.
+
 ### 12.4 Blind, and training
 
 An answer given in verify is recorded `blind: false`, as the rule of Wave 7a
@@ -679,7 +698,7 @@ grade of §13.4 reads the settled answers as today.
 
 Amended 2026-12-12: the item's Why door (`GET /api/campaigns/{id}/items/{item}/why`)
 answers `reasons`, per asked axis a list of `{value, facts, words, rule, means,
-means_whole, said}`, one per value shown (two on an axis A and B disagree on,
+means_whole, said, default}`, one per value shown (two on an axis A and B disagree on,
 in the order shown); an answer and its correction take `reasons`, `{axis:
 text}`; `POST /api/campaigns/{id}/answers/{answer}/reasons` attaches them once
 to one's own answer; each answer on the answers door says `reasons` and
@@ -691,7 +710,8 @@ reason has the same parts as a true one and never names the replaced value; no
 rule or rule set is named; a `measure`, `train` or audit item shows none before
 its answer; reasons are kept with an answer and attached once, the value never
 changing through it; A and B carry their own reasons; words show only at detail
-quasi or above.
+quasi or above; the value the pack's default gave is marked, and no plant lands
+on its axis.
 
 ## 13. The audit stream, with local raters (58-P2)
 

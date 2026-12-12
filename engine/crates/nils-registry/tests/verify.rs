@@ -365,14 +365,15 @@ fn a_verify_campaign_of_two_hundred_items_plants_a_tenth_and_reports_its_catch()
         let mut shown_of: BTreeMap<i64, (String, String)> = BTreeMap::new();
         for it in &items {
             let proposal = proposal_of(it.position);
-            let shown = verify::shown(reg.store(), &c, it.id, proposal, &at(1)).unwrap();
+            let shown =
+                verify::shown(reg.store(), &c, it.id, proposal, &BTreeSet::new(), &at(1)).unwrap();
             if planted_ids.contains(&it.id) {
                 assert_eq!(shown, "neck", "{name}: item {}", it.id);
             } else {
                 assert_eq!(shown, proposal, "{name}: item {}", it.id);
             }
             assert_eq!(
-                verify::shown(reg.store(), &c, it.id, proposal, &at(2)).unwrap(),
+                verify::shown(reg.store(), &c, it.id, proposal, &BTreeSet::new(), &at(2)).unwrap(),
                 shown,
                 "{name}"
             );
@@ -569,7 +570,8 @@ fn a_plant_keeps_the_constraints_and_a_verify_close_writes_decisions_that_never_
         };
         let mut shown_of: BTreeMap<i64, String> = BTreeMap::new();
         for it in &items {
-            let shown = verify::shown(reg.store(), &c, it.id, proposal, &at(1)).unwrap();
+            let shown =
+                verify::shown(reg.store(), &c, it.id, proposal, &BTreeSet::new(), &at(1)).unwrap();
             if planted_ids.contains(&it.id) {
                 assert_ne!(shown, canonical(proposal), "{name}: item {}", it.id);
                 assert_ne!(shown, proposal, "{name}: item {}", it.id);
@@ -596,7 +598,15 @@ fn a_plant_keeps_the_constraints_and_a_verify_close_writes_decisions_that_never_
         // a plant drawn without a table still comes from the seed: twice the same
         for r in &fixed {
             assert_eq!(
-                verify::shown(reg.store(), &c, r.item_id, proposal, &at(2)).unwrap(),
+                verify::shown(
+                    reg.store(),
+                    &c,
+                    r.item_id,
+                    proposal,
+                    &BTreeSet::new(),
+                    &at(2)
+                )
+                .unwrap(),
                 shown_of[&r.item_id],
                 "{name}"
             );
@@ -753,7 +763,7 @@ fn verify_read(
     for it in &items {
         shown.insert(
             it.id,
-            verify::shown(reg.store(), &c, it.id, proposal, &at(1)).unwrap(),
+            verify::shown(reg.store(), &c, it.id, proposal, &BTreeSet::new(), &at(1)).unwrap(),
         );
     }
     let plants = verify::planted(reg.store(), c.id)

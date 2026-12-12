@@ -810,7 +810,7 @@ fn a_verify_campaign_shows_the_proposal_first_plants_values_and_exports_counts()
 }
 
 /// The parts of a reason, in the order every reason has them.
-const PARTS: [&str; 7] = [
+const PARTS: [&str; 8] = [
     "value",
     "facts",
     "words",
@@ -818,6 +818,7 @@ const PARTS: [&str; 7] = [
     "means",
     "means_whole",
     "said",
+    "default",
 ];
 
 /// The keys of an object, in order.
@@ -1486,6 +1487,231 @@ fn a_verify_item_gives_the_reason_for_every_value_it_shows() {
         }
         let text = why["reasons"].to_string();
         assert!(!text.contains("clean") && !text.contains(&anna_p), "{text}");
+    }
+}
+
+/// Record 58 P1, amended 2026-12-12 (spec §12.3): where no rule decided an
+/// axis and the pack's default gave the value a stack holds (provenance,
+/// on every stack here), the reason of that value says `default` true and
+/// every other entry false; a plant never lands on such an axis, so a
+/// planted campaign plants the item's other axes, and one that asks only
+/// the default's axis plants nothing.
+#[test]
+fn the_pack_s_default_is_marked_and_never_planted_on() {
+    let (home, _src) = registry_of(&[
+        ("P1", "1.2.3.A", "t2 flair tra", FLAIR),
+        ("P1", "1.2.3.B", "t1 mprage sag", MPRAGE),
+        ("P2", "1.2.3.C", "t2 tse tra", TSE),
+        ("P2", "1.2.3.D", "t1 mprage sag", MPRAGE),
+    ]);
+    let server = Server::start(&home);
+    let cleo = token(
+        "cleo",
+        "Cleo Curator",
+        &[
+            "query:work",
+            "data:see",
+            "review:work",
+            "campaigns:work",
+            "places:work",
+        ],
+        "quasi",
+    );
+    let anna = token(
+        "anna",
+        "Anna Rater",
+        &["campaigns:see", "campaigns:work"],
+        "quasi",
+    );
+    let anna_p = server.ok("GET", "/api/capabilities", None, &anna)["principal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    server.ok(
+        "PUT",
+        "/api/ask/selections/every-stack",
+        Some(every_stack()),
+        &cleo,
+    );
+    let axes = ["base", "technique", "provenance"];
+    let three = json!({"kind": "axes", "axes": axes});
+    let make = |name: &str, question: &Value, more: Value| {
+        let mut body = json!({
+            "name": name, "question": question, "suggest": "rules",
+            "source": {"selection": "every-stack@1"}, "raters": [anna_p],
+        });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        server.ok("POST", "/api/campaigns", Some(body), &cleo)
+    };
+    let why_of = |c: &Value, item: i64, t: &str| {
+        let id = c["id"].as_i64().unwrap();
+        server.ok(
+            "GET",
+            &format!("/api/campaigns/{id}/items/{item}/why"),
+            None,
+            t,
+        )
+    };
+    // the planted list a close opens, by item
+    let close_and_open = |c: &Value| -> BTreeMap<i64, Value> {
+        let id = c["id"].as_i64().unwrap();
+        server.ok(
+            "POST",
+            &format!("/api/campaigns/{id}/close"),
+            Some(json!({})),
+            &cleo,
+        );
+        let after = server.ok("GET", &format!("/api/campaigns/{id}"), None, &cleo);
+        assert_eq!(after["planted"]["opened"], true, "{after}");
+        after["planted"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["item"].as_i64().unwrap(), r.clone()))
+            .collect()
+    };
+
+    // ------------------------ the truth: a deciding twin's evidence line
+    // says each stack's values, and on which asked axes no rule decided and
+    // the pack's default gave the value
+    let twin = make("twin", &three, json!({}));
+    let mut truth: BTreeMap<i64, Value> = BTreeMap::new();
+    let mut by_default: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
+    for (item, stack) in items_of(&twin) {
+        let why = why_of(&twin, item, &cleo);
+        truth.insert(stack, why["suggested"].clone());
+        let axes_of_default = by_default.entry(stack).or_default();
+        for e in why["axes"].as_array().unwrap() {
+            let axis = e["axis"].as_str().unwrap();
+            if axes.contains(&axis)
+                && e["decided"]["source"] == "default"
+                && e["set_by"]["kind"] == "rule"
+            {
+                axes_of_default.insert(axis.to_string());
+            }
+        }
+    }
+    assert_eq!(by_default.len(), 4, "{truth:?}");
+    // the default gives every stack its provenance, and the rules its base
+    // and technique
+    for (stack, axes_of_default) in &by_default {
+        assert_eq!(
+            axes_of_default,
+            &BTreeSet::from(["provenance".to_string()]),
+            "stack {stack}"
+        );
+        assert!(truth[stack]["provenance"].is_string(), "{truth:?}");
+    }
+
+    // ------------------------ planting none: the value the stack holds is
+    // marked where the default gave it, with no rule's facts, words or
+    // sentence, and every other entry is not
+    let clean = make(
+        "clean",
+        &three,
+        json!({"purpose": "verify", "planted": {"share": 0.0, "seed": "none"}}),
+    );
+    for (item, stack) in items_of(&clean) {
+        let why = why_of(&clean, item, &anna);
+        let reasons = &why["reasons"];
+        assert_eq!(keys(reasons), axes, "{why}");
+        for axis in axes {
+            let list = reasons[axis].as_array().unwrap();
+            assert_eq!(list.len(), 1, "{why}");
+            let r = &list[0];
+            assert_eq!(keys(r), PARTS, "{r}");
+            assert_eq!(r["value"], truth[&stack][axis], "{why}");
+            let defaulted = by_default[&stack].contains(axis);
+            assert_eq!(r["default"], defaulted, "{axis}: {r}");
+            if defaulted {
+                assert_eq!(r["facts"], json!([]), "{r}");
+                assert_eq!(r["words"], json!([]), "{r}");
+                assert!(r["rule"].is_null(), "{r}");
+                assert!(r["means"].as_str().is_some_and(|m| !m.is_empty()), "{r}");
+            }
+        }
+    }
+
+    // ------------------------ every item planted, under several seeds: no
+    // plant kept lies on an axis the default decided; the item's other
+    // axes are planted, and the planted entry says false
+    let (mut items, mut plants) = (0, 0);
+    for seed in ["s1", "s2", "s3", "s4", "s5", "s6"] {
+        let c = make(
+            &format!("planted-{seed}"),
+            &three,
+            json!({"purpose": "verify", "planted": {"share": 1.0, "seed": seed}}),
+        );
+        let stack_of: BTreeMap<i64, i64> = items_of(&c).into_iter().collect();
+        items += stack_of.len();
+        let mut shown_on: BTreeMap<i64, Option<String>> = BTreeMap::new();
+        for (&item, &stack) in &stack_of {
+            let why = why_of(&c, item, &anna);
+            let shown = &why["suggested"];
+            let differing: Vec<&str> = axes
+                .iter()
+                .copied()
+                .filter(|a| shown[*a] != truth[&stack][*a])
+                .collect();
+            assert!(differing.len() <= 1, "{shown} against {}", truth[&stack]);
+            let planted = differing.first().copied();
+            if let Some(axis) = planted {
+                assert!(
+                    !by_default[&stack].contains(axis),
+                    "{seed}: a plant on the default's {axis}: {why}"
+                );
+            }
+            for axis in axes {
+                let r = &why["reasons"][axis][0];
+                assert_eq!(keys(r), PARTS, "{r}");
+                let held = planted != Some(axis) && by_default[&stack].contains(axis);
+                assert_eq!(r["default"], held, "{seed}: {axis}: {r}");
+            }
+            shown_on.insert(item, planted.map(str::to_string));
+        }
+        let kept = close_and_open(&c);
+        assert_eq!(kept.len(), 4, "{seed}: every item drawn: {kept:?}");
+        for (item, row) in &kept {
+            let axis = row["axis"].as_str().map(str::to_string);
+            assert_eq!(axis, shown_on[item], "{seed}: {row}");
+            if let Some(axis) = &axis {
+                assert!(
+                    !by_default[&stack_of[item]].contains(axis),
+                    "{seed}: a plant kept on the default's {axis}: {row}"
+                );
+                plants += 1;
+            }
+        }
+    }
+    // the rules decided base and technique, and every item is planted on
+    // one of them
+    assert_eq!(plants, items, "every item is planted on a rule's axis");
+
+    // ------------------------ a question of the default's axis alone: no
+    // item is planted, and the value each holds is marked
+    let only = make(
+        "provenance-alone",
+        &json!({"kind": "axis", "axis": "provenance"}),
+        json!({"purpose": "verify", "planted": {"share": 1.0, "seed": "alone"}}),
+    );
+    for (item, stack) in items_of(&only) {
+        let why = why_of(&only, item, &anna);
+        assert_eq!(why["suggested"], truth[&stack]["provenance"], "{why}");
+        let list = why["reasons"]["provenance"].as_array().unwrap();
+        assert_eq!(list.len(), 1, "{why}");
+        assert_eq!(keys(&list[0]), PARTS, "{why}");
+        assert_eq!(list[0]["default"], true, "{why}");
+    }
+    let kept = close_and_open(&only);
+    assert_eq!(kept.len(), 4, "every item drawn: {kept:?}");
+    for row in kept.values() {
+        assert!(row["served_at"].is_string(), "served: {row}");
+        assert!(
+            row["axis"].is_null() && row["wrong"].is_null(),
+            "nothing planted: {row}"
+        );
     }
 }
 
