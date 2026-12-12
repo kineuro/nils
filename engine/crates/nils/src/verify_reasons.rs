@@ -7,10 +7,12 @@
 //! from the pack. It is built from the evidence line, which a verify item
 //! never sends, and it never names a rule or a rule set.
 //!
-//! A planted value carries a reason of the same form: the axis's own facts
-//! and words, the `why` of the first rule that sets the planted value on the
-//! axis (the axis's own rule set first, then the others in the pack's
-//! order), and the planted value's meaning, so that only its argument fails. On an A/B axis each side carries its own: the value
+//! A planted value carries a reason made as the true one is: the axis's own
+//! facts and words, a sentence only where the stack's own decision on the
+//! axis has one, then that of the first rule of the deciding rule's own set
+//! that sets the planted value, and the planted value's meaning, so that
+//! only its argument fails. A value a built-in table or a vote decided has
+//! no sentence, true or planted, so a sentence never tells a plant apart. On an A/B axis each side carries its own: the value
 //! the stack holds the reason of its decision, another the words of the
 //! rater or the source that gave it, and every one its meaning.
 
@@ -87,6 +89,9 @@ struct Decision {
     facts: Vec<Value>,
     /// That rule's `why`, where the served pack judged the stack.
     rule: Option<String>,
+    /// The rule set of the rule whose `why` that is: where a planted value
+    /// on the axis finds its own sentence.
+    rule_set: Option<String>,
     /// The own words of the person who decided, at detail quasi or above;
     /// never who they are.
     said: Option<String>,
@@ -96,7 +101,7 @@ struct Decision {
 /// value filled in, or on an axis A and B disagree on one per side in the
 /// order shown.
 pub(crate) fn of_item(store: &mut Store, it: &Item<'_>) -> Result<Value, Reply> {
-    let (held, judged) = decisions(store, it)?;
+    let held = decisions(store, it)?;
     let plant =
         nils_registry::verify::planted_item(store, it.campaign.id, it.item)?.filter(|p| p.fixed());
     let planted = plant.as_ref().and_then(|p| p.axis.clone());
@@ -133,7 +138,7 @@ pub(crate) fn of_item(store: &mut Store, it: &Item<'_>) -> Result<Value, Reply> 
                 let values = values_on(&joint(it.question, text), &axis);
                 let value = value_of(it.question, text, &axis, &values);
                 let plant = planted.as_deref() == Some(axis.as_str());
-                vec![filled(it, &axis, value, &values, decision, plant, judged)]
+                vec![filled(it, &axis, value, &values, decision, plant)]
             }
         };
         out.push((axis, entries));
@@ -242,8 +247,9 @@ fn names_any(text: &str, names: &[String]) -> bool {
 
 /// The reason of the value filled in on an axis. The value the stack holds
 /// has its decision's reason; a planted one the decision's facts and words,
-/// a sentence of the pack for the planted value and its meaning, and no
-/// one's words; any other only its meaning.
+/// a sentence where the decision has one (that of the deciding set's first
+/// rule that sets the planted value), its meaning and no one's words; any
+/// other only its meaning.
 fn filled(
     it: &Item<'_>,
     axis: &str,
@@ -251,7 +257,6 @@ fn filled(
     values: &[String],
     held: &Decision,
     plant: bool,
-    judged: bool,
 ) -> Reason {
     let (means, means_whole) = meaning(it.pack, axis, values);
     if plant {
@@ -259,10 +264,10 @@ fn filled(
             value,
             facts: held.facts.clone(),
             words: held.words.clone(),
-            rule: it
-                .pack
-                .filter(|_| judged)
-                .and_then(|p| why_setting(p, axis, values)),
+            rule: match (it.pack, held.rule_set.as_deref()) {
+                (Some(p), Some(set)) => why_setting(p, set, axis, values),
+                _ => None,
+            },
             means,
             means_whole,
             said: None,
@@ -324,16 +329,16 @@ fn candidate(
     }
 }
 
-/// Each axis's decision on the stack, from its evidence line, and whether
-/// the served pack is the one that judged the stack, whose sentences are
-/// then the ones that decided.
+/// Each axis's decision on the stack, from its evidence line. A rule's
+/// sentence is taken only where the served pack is the one that judged the
+/// stack, whose sentences are then the ones that decided.
 fn decisions(
     store: &mut Store,
     it: &Item<'_>,
-) -> Result<(std::collections::BTreeMap<String, Decision>, bool), Reply> {
+) -> Result<std::collections::BTreeMap<String, Decision>, Reply> {
     let mut out = std::collections::BTreeMap::new();
     let Some((doc, in_force)) = crate::reader::evidence(store, it.stack, it.pack, it.quasi)? else {
-        return Ok((out, false));
+        return Ok(out);
     };
     let judged = it.pack.is_some_and(|p| {
         doc["pack"].as_str() == Some(p.name.as_str())
@@ -358,9 +363,12 @@ fn decisions(
         } else {
             (Vec::new(), Vec::new())
         };
-        let rule = match (it.pack, d["rule_set"].as_str(), d["rule"].as_str()) {
-            (Some(p), Some(set), Some(rule)) if by_rule && judged => why_of(p, set, rule),
-            _ => None,
+        let (rule, rule_set) = match (it.pack, d["rule_set"].as_str(), d["rule"].as_str()) {
+            (Some(p), Some(set), Some(rule)) if by_rule && judged => match why_of(p, set, rule) {
+                Some(why) => (Some(why), Some(set.to_string())),
+                None => (None, None),
+            },
+            _ => (None, None),
         };
         let set_by = &e["set_by"];
         let said = match set_by["decision"].as_i64() {
@@ -376,11 +384,12 @@ fn decisions(
                 words,
                 facts,
                 rule,
+                rule_set,
                 said,
             },
         );
     }
-    Ok((out, judged))
+    Ok(out)
 }
 
 /// A person's own words on a decision: its `why` where the person gave it
@@ -619,12 +628,12 @@ fn why_of(pack: &Pack, set: &str, rule: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The `why` of the first rule that sets any of the values on the axis and
-/// has one, the axis's own rule set first, where a decision on the axis is
-/// most often made, then the others in the order the pack runs them: what
-/// a planted value is argued by. A route's sentence (an SWI route's, say)
-/// argues a planted value only where the axis's own rules have none.
-fn why_setting(pack: &Pack, axis: &str, values: &[String]) -> Option<String> {
+/// The `why` of the first rule of a rule set, in the set's order, that sets
+/// any of the values on the axis and has one: what a planted value is argued
+/// by, from the set whose rule decided the stack's own value on the axis, so
+/// the planted reason is made as the true one was; none where no rule of the
+/// set does, or the set is no rules file's (a built-in table, a vote).
+fn why_setting(pack: &Pack, set: &str, axis: &str, values: &[String]) -> Option<String> {
     let a = pack.axes.iter().position(|x| x.name == axis)?;
     let wanted: Vec<usize> = values
         .iter()
@@ -633,19 +642,15 @@ fn why_setting(pack: &Pack, axis: &str, values: &[String]) -> Option<String> {
     if wanted.is_empty() {
         return None;
     }
-    let own = pack.rule_sets.iter().filter(|s| s.name == axis);
-    let others = pack.rule_sets.iter().filter(|s| s.name != axis);
-    for set in own.chain(others) {
-        for rule in &set.rules {
-            let Some(why) = rule.why.as_deref().map(str::trim).filter(|w| !w.is_empty()) else {
-                continue;
-            };
-            if sets_any(set, rule, a, &wanted) {
-                return Some(why.to_string());
-            }
-        }
-    }
-    None
+    let set = pack.rule_sets.iter().find(|s| s.name == set)?;
+    set.rules.iter().find_map(|rule| {
+        let why = rule
+            .why
+            .as_deref()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())?;
+        sets_any(set, rule, a, &wanted).then(|| why.to_string())
+    })
 }
 
 /// Whether a rule of a set can set any of the wanted values (by position)
@@ -892,34 +897,36 @@ mod tests {
     }
 
     #[test]
-    fn a_planted_value_is_argued_by_its_own_axis_s_rules_first() {
+    fn a_planted_value_is_argued_by_the_deciding_set_s_own_rules_alone() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packs/mri");
         let pack = nils_pack::load(&dir, None).expect("the MRI pack loads");
         let mut checked = 0;
-        for (a, axis) in pack.axes.iter().enumerate() {
-            let Some(own) = pack.rule_sets.iter().find(|s| s.name == axis.name) else {
-                continue;
-            };
-            for (i, v) in axis.values.iter().enumerate() {
-                let first_own = own.rules.iter().find_map(|r| {
-                    r.why
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|w| !w.is_empty() && sets_any(own, r, a, &[i]))
-                        .map(str::to_string)
-                });
-                if let Some(want) = first_own {
-                    assert_eq!(
-                        why_setting(&pack, &axis.name, std::slice::from_ref(&v.id)),
-                        Some(want),
-                        "{}: {}",
-                        axis.name,
-                        v.id
-                    );
-                    checked += 1;
+        let mut seen = std::collections::BTreeSet::new();
+        for set in pack
+            .rule_sets
+            .iter()
+            .filter(|s| seen.insert(s.name.clone()))
+        {
+            for (a, axis) in pack.axes.iter().enumerate() {
+                for (i, v) in axis.values.iter().enumerate() {
+                    let first = set.rules.iter().find_map(|r| {
+                        r.why
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|w| !w.is_empty() && sets_any(set, r, a, &[i]))
+                            .map(str::to_string)
+                    });
+                    let got =
+                        why_setting(&pack, &set.name, &axis.name, std::slice::from_ref(&v.id));
+                    assert_eq!(got, first, "{}: {} {}", set.name, axis.name, v.id);
+                    checked += usize::from(first.is_some());
                 }
             }
         }
-        assert!(checked > 0, "some value is argued by its axis's own rules");
+        assert!(checked > 0, "some value is argued by a rule of its set");
+        // a decision no rules file made (a built-in table, a vote) argues
+        // no planted value
+        let none = why_setting(&pack, "no-such-set", "technique", &["TSE".to_string()]);
+        assert_eq!(none, None);
     }
 }
