@@ -1144,6 +1144,12 @@ fn a_verify_item_gives_the_reason_for_every_value_it_shows() {
             // the axis's own facts and words, planted or not
             assert_eq!(r["facts"], t["facts"], "{r} against {t}");
             assert_eq!(r["words"], t["words"], "{r} against {t}");
+            // a sentence only where the stack's own decision has one, so a
+            // sentence never tells a plant apart
+            assert!(
+                r["rule"].is_null() || t["rule"].is_string(),
+                "{r} against {t}"
+            );
             if r["value"] == t["value"] {
                 continue;
             }

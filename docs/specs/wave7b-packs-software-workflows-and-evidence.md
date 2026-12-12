@@ -637,12 +637,16 @@ exist, not where.
 
 A planted value carries a reason made as a true one is, with the same parts in
 the same order: the facts and words of the decision the stack holds on the
-planted axis, the sentence of the first rule that sets the planted value, the
-planted axis's own rules first and then the others in the pack's order (none
-where no rule with a sentence does), the planted value's
-meaning, and no one's words. A sentence on the item that names the value it
-replaced is not shown, on any axis, so the reason never gives the true value
-away.
+planted axis; a sentence only where the stack's own decision on the planted
+axis has one, then that of the first rule of the deciding rule's set that sets
+the planted value (none where no rule of that set with a sentence does), so a
+value a built-in table or a vote decided has no sentence, true or planted;
+the planted value's meaning; and no one's words. A sentence on the item that
+names the value it replaced is not shown, on any axis, so the reason never
+gives the true value away. The match is by whole word in any case, so a value
+whose name is an ordinary word (convertible's `no`, base_basis's `name`) hides
+every sentence that uses the word, and the missing lines are a hint of their
+own; the monthly audit asks neither axis.
 
 ### 12.4 Blind, and training
 
