@@ -52,7 +52,7 @@ After the update, add this release's body-part and System 1 pipelines that a sit
 
 ## [pack-mri-v1.6.1] - 2026-12-12
 
-The MRI pack 1.6.1: every rule says why it decides as it does. It works with the engines 1.6.0 did (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently.
+The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same engines as 1.6.0 (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently. The verify screen shows a rule's sentence only for a stack the served pack judged, so stacks are sorted again after the update to show the sentences.
 
 ### Added
 
