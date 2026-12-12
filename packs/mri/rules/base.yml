@@ -637,7 +637,7 @@ rules:
     clauses:
       - {flag: quantitative_t1_map, tier: exclusive}
     set: {base: null, base_basis: null, contrast_mix: null}
-    why: 'a T1 or R1 map by its image type is a fitted quantity, not a weighting, so it has no base'
+    why: 'a T1 or R1 map by its image type, other than a Philips gradient echo written ORIGINAL at TR under 100 ms, is a fitted quantity, not a weighting, so it has no base'
 
   # MRI pack 0.25.0 (Nima, 2026-10-03, after round 5): a quantitative T2 or
   # R2 map has no base either, consistent with the T1 map above.
@@ -799,14 +799,14 @@ rules:
       - {when: {all: [{text: search_text, any_substring: ['pd', 'proton density', 'proton-density']}, {text: search_text, any_substring: ['t2']}, {field: echo_time, gt: 0}, {field: echo_time, lt: 40}]}, cite: 'PD echo', source: physics, tier: physics}
     set: {base: 'PDw', base_basis: 'name+physics', contrast_mix: null}
     confidence: 0.85
-    why: 'a series named for both PD and T2, a dual echo, at an echo time under 40 ms is its proton-density-weighted echo'
+    why: 'a series named for both PD and T2, at an echo time under 40 ms, is read as the proton-density-weighted echo of a PD and T2 pair'
 
   'dual_echo:t2':
     clauses:
       - {when: {all: [{text: search_text, any_substring: ['pd', 'proton density', 'proton-density']}, {text: search_text, any_substring: ['t2']}, {field: echo_time, ge: 40}]}, cite: 'T2 echo', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: 'name+physics', contrast_mix: null}
     confidence: 0.85
-    why: 'a series named for both PD and T2, a dual echo, at an echo time of 40 ms or more is its T2-weighted echo'
+    why: 'a series named for both PD and T2, at an echo time of 40 ms or more, is read as the T2-weighted echo of a PD and T2 pair'
 
   # Pack 0.9.0, Nima's ruling (2026-09-27): a dual-echo spin echo is base by
   # the echo on screen, whatever its words say. The digest splits it into one
@@ -924,7 +924,7 @@ rules:
     clauses:
       - {keywords: ['pdw', 'pd w', 'pd-w', 'pd weighted', 'proton density', 'proton-density', 'qmap pd', 'pd map'], tier: keywords}
     set: {base: 'PDw', base_basis: name, contrast_mix: null}
-    why: 'the series is named for proton density (PD, PDw, proton density, PD map), and its name states the contrast it was made for'
+    why: 'the series is named for proton density (PDw, PD weighted, proton density, PD map), and its name states the contrast it was made for'
 
   'keywords:T1w':
     clauses:

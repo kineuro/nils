@@ -271,7 +271,7 @@ rules:
       technique: {from: swi_component_technique}
       directory_type: anat
     confidence: 0.85
-    why: 'the real part of a susceptibility scan, by its image type, carries the scan''s gradient-echo T2* weighting: base T2*w'
+    why: 'a real part of a susceptibility scan other than a plain per-echo gradient-echo component, such as one combined over the echoes, keeps the scan''s T2* weighting: base T2*w'
 
   # MRI pack 0.24.0 (the final certificate's A10): a view Philips made of
   # its SWIp on the console, `PROJECTION IMAGE\SW_M` (`VSWIp`, or `SWI` at
