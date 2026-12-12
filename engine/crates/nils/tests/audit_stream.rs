@@ -258,6 +258,19 @@ fn answer_all(
     token: &str,
     mut answer: impl FnMut(i64, &Value) -> Value,
 ) -> usize {
+    answer_all_giving(server, campaign, token, |stack, why| {
+        (answer(stack, why), Value::Null)
+    })
+}
+
+/// [`answer_all`], each answer with the reasons the closure gives beside
+/// it (record 58 P1, amended 2026-12-12), none where it gives null.
+fn answer_all_giving(
+    server: &Server,
+    campaign: i64,
+    token: &str,
+    mut answer: impl FnMut(i64, &Value) -> (Value, Value),
+) -> usize {
     let mut n = 0;
     loop {
         let claimed = server.ok(
@@ -277,12 +290,16 @@ fn answer_all(
             None,
             token,
         );
-        let value = answer(stack, &why);
+        let (value, reasons) = answer(stack, &why);
         let a = claimed["assignment"]["id"].as_i64().unwrap();
+        let mut body = json!({"value": value.to_string()});
+        if !reasons.is_null() {
+            body["reasons"] = reasons;
+        }
         server.ok(
             "POST",
             &format!("/api/campaigns/{campaign}/assignments/{a}/answer"),
-            Some(json!({"value": value.to_string()})),
+            Some(body),
             token,
         );
         n += 1;
@@ -404,10 +421,20 @@ fn stream(pg: Option<(String, String)>) {
     let other = |b: &str| if b == "PDw" { "T2w" } else { "PDw" }.to_string();
     let a_wrong: BTreeSet<i64> = [ids[0], ids[1]].into();
     let b_wrong: BTreeSet<i64> = [ids[1], ids[2], ids[3]].into();
-    let n = answer_all(&server, raters_campaign, &rater_a, |stack, why| {
+    // record 58 P1, amended 2026-12-12: the first rater keeps a reason with
+    // each answer that differs; the second gives none, and attaches one
+    // later to one answer
+    const A_SAID: &str = "a long echo and a long repetition time";
+    const B_SAID: &str = "the contrast of the fluid, read by eye";
+    let n = answer_all_giving(&server, raters_campaign, &rater_a, |stack, why| {
         assert_eq!(why["blind"], true, "an audit is read blind: {why}");
+        assert!(why.get("reasons").is_none(), "no reason read blind: {why}");
         let b = &accepted[&stack];
-        json!({"base": if a_wrong.contains(&stack) { other(b) } else { b.clone() }})
+        if a_wrong.contains(&stack) {
+            (json!({"base": other(b)}), json!({"base": A_SAID}))
+        } else {
+            (json!({"base": b.clone()}), Value::Null)
+        }
     });
     assert_eq!(n, 150);
     let (status, doc) = server.call(
@@ -433,6 +460,52 @@ fn stream(pg: Option<(String, String)>) {
         json!({"base": if b_wrong.contains(&stack) { other(b) } else { b.clone() }})
     });
     assert_eq!(n, 150);
+    // the second rater attaches a reason to the answer on the third stack,
+    // once, its value unchanged (round W1's answers were given before
+    // reasons were kept)
+    let mine = server.ok(
+        "GET",
+        &format!("/api/campaigns/{raters_campaign}/mine?limit=500"),
+        None,
+        &rater_b,
+    );
+    let row = mine["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["stack"] == ids[2])
+        .unwrap_or_else(|| panic!("{mine}"))
+        .clone();
+    let on_third = row["answer"].as_i64().unwrap();
+    let attach = |body: Value, t: &str| {
+        server.call(
+            "POST",
+            &format!("/api/campaigns/{raters_campaign}/answers/{on_third}/reasons"),
+            Some(body),
+            t,
+        )
+    };
+    let (status, doc) = attach(json!({"reasons": {"base": "not mine"}}), &rater_a);
+    assert_eq!(status, 403, "{doc}");
+    let (status, doc) = attach(json!({"reasons": {"base": B_SAID}}), &rater_b);
+    assert_eq!(status, 200, "{doc}");
+    let (status, doc) = attach(json!({"reasons": {"base": "again"}}), &rater_b);
+    assert_eq!(status, 409, "once: {doc}");
+    let now = server.ok(
+        "GET",
+        &format!("/api/campaigns/{raters_campaign}/mine?limit=500"),
+        None,
+        &rater_b,
+    );
+    let row_now = now["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["answer"] == on_third)
+        .unwrap_or_else(|| panic!("{now}"));
+    assert_eq!(row_now["value"], row["value"], "the value never changes");
+    assert!(row_now["reasons_at"].is_string(), "{row_now}");
+    assert_eq!(now["count"], mine["count"], "no answer is added");
 
     // ------------------------------------------------------ the settle
     let settled = server.ok(
@@ -486,6 +559,7 @@ fn stream(pg: Option<(String, String)>) {
     // differs, A and B are it and the differing answer, unlabelled; the
     // first two stacks' raters were right, so the rules were wrong there
     let mut ab_seen = 0;
+    let mut words_seen = 0;
     let n = answer_all(&server, settle, &nora, |stack, why| {
         assert_eq!(why["purpose"], "verify", "{why}");
         assert_eq!(why["blind"], false, "{why}");
@@ -502,6 +576,42 @@ fn stream(pg: Option<(String, String)>) {
             assert_eq!(why["suggested"]["base"], json!(b), "{why}");
             let by = why["suggested_by"].as_str().unwrap_or_default();
             assert!(by.starts_with("source-"), "unlabelled: {why}");
+            // record 58 P1, amended: each side its own reason, in the
+            // order shown; the rater's side in the rater's own words,
+            // found through the draw, the meaning alone where they gave
+            // none; never who the rater is
+            let reasons = why["reasons"]["base"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{why}"));
+            assert_eq!(reasons.len(), 2, "{why}");
+            for (side, r) in why["ab"].as_array().unwrap().iter().zip(reasons) {
+                assert_eq!(r["value"], side["base"], "{why}");
+                assert!(r["means"].as_str().is_some_and(|m| !m.is_empty()), "{r}");
+                if r["value"] == json!(b) {
+                    assert_ne!(r["said"], A_SAID, "{r}");
+                    assert_ne!(r["said"], B_SAID, "{r}");
+                    continue;
+                }
+                let expected = if stack == ids[0] || stack == ids[1] {
+                    json!(A_SAID)
+                } else if stack == ids[2] {
+                    json!(B_SAID)
+                } else {
+                    Value::Null
+                };
+                assert_eq!(r["said"], expected, "{r}");
+                if !expected.is_null() {
+                    words_seen += 1;
+                }
+                assert_eq!(r["facts"], json!([]), "{r}");
+                assert_eq!(r["words"], json!([]), "{r}");
+                assert!(r["rule"].is_null(), "{r}");
+            }
+            let text = why.to_string();
+            assert!(
+                !text.contains(&a_p) && !text.contains(&b_p),
+                "a rater named: {why}"
+            );
         }
         if !differences.contains(&stack) && why["ab"].is_null() {
             // an agreement shows no A and B
@@ -510,6 +620,7 @@ fn stream(pg: Option<(String, String)>) {
     });
     assert_eq!(n, 19);
     assert!(ab_seen >= 2, "A and B on the unplanted differences");
+    assert!(words_seen >= 1, "a rater's own words on a side");
     server.ok(
         "POST",
         &format!("/api/campaigns/{settle}/close"),

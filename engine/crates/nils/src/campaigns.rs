@@ -62,6 +62,8 @@ pub(crate) const DOORS: &[&str] = &[
     "POST /api/campaigns/{id}/gallery/accept",
     "GET /api/campaigns/{id}/mine",
     "POST /api/campaigns/{id}/answers/{answer}/amend",
+    // record 58 P1, amended 2026-12-12: a rater's reasons attached once
+    "POST /api/campaigns/{id}/answers/{answer}/reasons",
     "POST /api/campaigns/{id}/raters",
     // 2026-11-05: the share of a batch read one by one, as `nils campaign
     // hold-back` sets it
@@ -138,7 +140,7 @@ pub(crate) fn door(method: &str, segs: &[&str]) -> Option<(Need, Detail)> {
         // record 48, after the first gold campaign: a rater corrects their
         // own answer; the raters of an open campaign are its maker's to
         // change, or a reviewer's, which the door checks beside the grant
-        ("POST", ["api", "campaigns", _, "answers", _, "amend"])
+        ("POST", ["api", "campaigns", _, "answers", _, "amend" | "reasons"])
         | ("POST", ["api", "campaigns", _, "raters" | "hold-back" | "requestion"]) => {
             (Need::One("campaigns:work"), Plain)
         }
@@ -486,6 +488,15 @@ pub(crate) const POLICY: &[(&str, bool, bool, &str, &str, &str, &str)] = &[
         "one answer corrected",
         "Correcting an answer",
         "Corrected an answer",
+    ),
+    (
+        "POST /api/campaigns/{id}/answers/{answer}/reasons",
+        true,
+        false,
+        "free",
+        "one answer's reasons",
+        "Attaching reasons to an answer",
+        "Attached reasons to an answer",
     ),
     (
         "POST /api/campaigns/{id}/raters",
@@ -1002,6 +1013,9 @@ pub(crate) fn route(
                         derivative_id: doc["derivative_id"].as_i64(),
                         why: doc["why"].as_str(),
                         unsure,
+                        // record 58 P1, amended: the rater's reason for
+                        // each axis, kept with the answer
+                        reasons: Some(&doc["reasons"]).filter(|r| !r.is_null()),
                     },
                     &campaign::Timing {
                         suggested,
@@ -1085,6 +1099,7 @@ pub(crate) fn route(
                         "answer": a.id, "item": a.item_id, "stack": stack,
                         "position": it.map(|it| it.position), "value": v,
                         "answered_at": a.answered_at, "via": a.via, "unsure": a.unsure,
+                        "reasons_at": a.reasons_at,
                         "supersedes": a.supersedes_id, "role": a.role, "round": a.round,
                         "item_state": it.map(|it| it.state.clone()),
                         "thumb": stack.map(|s| format!("/api/instances/{s}/thumb")),
@@ -1185,6 +1200,7 @@ pub(crate) fn route(
                         why: doc["why"].as_str(),
                         unsure,
                         derived: derived.as_ref(),
+                        reasons: Some(&doc["reasons"]).filter(|r| !r.is_null()),
                     },
                     &now,
                 )
@@ -1196,6 +1212,37 @@ pub(crate) fn route(
                     json!(derived)
                 };
                 Ok(Reply::ok(v))
+            }
+            // record 58 P1, amended 2026-12-12 (spec §12.7): a rater's
+            // reasons attached once to their own answer, given before
+            // reasons were kept with it; the value never changes here
+            ["api", "campaigns", which, "answers", answer, "reasons"] if post => {
+                let doc = json_body(body)?;
+                if let Some(other) = doc
+                    .as_object()
+                    .and_then(|m| m.keys().find(|k| k.as_str() != "reasons"))
+                {
+                    return Err(Reply::error(
+                        400,
+                        format!(
+                            "{other} is not taken here: this door attaches reasons alone, and an answer's value is changed by its correction (POST /api/campaigns/{{id}}/answers/{{answer}}/amend)"
+                        ),
+                    ));
+                }
+                let c = campaign::find(registry.store(), which).map_err(campaign_err)?;
+                let answer = id_of(answer)?;
+                belongs(registry.store(), c.id, "campaign_answer", answer)?;
+                let mut done = campaign::attach_reasons(
+                    registry,
+                    c.id,
+                    answer,
+                    principal,
+                    &doc["reasons"],
+                    &now,
+                )
+                .map_err(campaign_err)?;
+                axes_value(&c.question, &mut done["value"]);
+                Ok(Reply::ok(done))
             }
             // record 48, after the first gold campaign: raters added to an
             // open campaign, or taken off, by its maker or a reviewer
@@ -1630,10 +1677,33 @@ pub(crate) fn route(
                 // record 58 P1 (spec §12.2): where two sources disagree on
                 // an item of a verify campaign, both, unlabelled
                 if verifying {
-                    doc["ab"] = if blind {
+                    let sides = if blind {
+                        None
+                    } else {
+                        ab_sides(registry.store(), &c, item, stack, &q, pack.as_deref())?
+                    };
+                    doc["ab"] = ab_json(&c, sides.as_ref());
+                    // record 58 P1, amended 2026-12-12 (spec §12.2): the
+                    // reason for each value the item shows, built from the
+                    // evidence line, which is never sent, and never a rule's
+                    // name; none on an item read blind
+                    doc["reasons"] = if blind {
                         Value::Null
                     } else {
-                        ab_of(registry.store(), &c, item, stack, &q, pack.as_deref())?
+                        crate::verify_reasons::of_item(
+                            registry.store(),
+                            &crate::verify_reasons::Item {
+                                campaign: &c,
+                                question: &q,
+                                item,
+                                stack,
+                                pack: pack.as_deref(),
+                                quasi: !plain(caller),
+                                file_hidden: c.hide_header,
+                                shown: suggested.as_ref().map(|(v, _)| v.as_str()),
+                                sides: sides.as_ref(),
+                            },
+                        )?
                     };
                     // what a rater said where the rules proposed nothing:
                     // offered first among the legal values, never the
@@ -1680,6 +1750,13 @@ pub(crate) fn route(
                         .map(|t| {
                             let mut v = t.as_json();
                             axes_value(&c.question, &mut v["value"]);
+                            // a source's reasons are its own words, shown at
+                            // detail quasi as a person's why is
+                            if plain(caller)
+                                && let Some(m) = v.as_object_mut()
+                            {
+                                m.remove("reasons");
+                            }
                             v
                         })
                         .collect::<Vec<_>>()
@@ -1934,6 +2011,7 @@ pub(crate) fn route(
                     derivative_id: None,
                     why: None,
                     unsure: false,
+                    reasons: None,
                 };
                 let done = campaign::accept_many(
                     registry,
@@ -2216,6 +2294,7 @@ pub(crate) fn route(
                     derivative_id: None,
                     why: None,
                     unsure: false,
+                    reasons: None,
                 };
                 let done = campaign::accept_each(registry, c.id, &rows, &given, &now)
                     .map_err(campaign_err)?;
@@ -3289,7 +3368,9 @@ pub(crate) fn plain_answer(v: &mut Value, free: bool) {
     let Some(m) = v.as_object_mut() else {
         return;
     };
-    for field in ["why", "form", "actor_detail"] {
+    // record 58 P1, amended: a rater's reasons are their own words, as
+    // their why is
+    for field in ["why", "form", "actor_detail", "reasons"] {
         m.remove(field);
     }
     if free {
@@ -3342,7 +3423,7 @@ fn given_of_json(v: &Value) -> Result<nils_registry::suggestion::Given, Reply> {
     let bad = || {
         Reply::error(
             400,
-            "suggestions: each {stack | item | series, value, confidences: {value: p}, author}",
+            "suggestions: each {stack | item | series, value, confidences: {value: p}, author, reasons: {axis: text}}",
         )
     };
     let mut confidences = BTreeMap::new();
@@ -3362,6 +3443,13 @@ fn given_of_json(v: &Value) -> Result<nils_registry::suggestion::Given, Reply> {
         value: v["value"].as_str().map(str::to_string),
         confidences,
         author: v["author"].as_str().map(str::to_string),
+        // record 58 P1, amended 2026-12-12: the source's reason for each
+        // axis, held to the question by the import
+        reasons: match &v["reasons"] {
+            Value::Null => None,
+            r @ Value::Object(_) => Some(r.clone()),
+            _ => return Err(bad()),
+        },
     };
     if (g.item.is_none() && g.stack.is_none() && g.series.is_none())
         || (g.value.is_none() && g.confidences.is_empty())
@@ -3467,61 +3555,84 @@ pub(crate) fn proposal_shown(
     Ok(Some((shown, by)))
 }
 
+/// One side of an A/B item of a verify campaign: its proposal, as an
+/// answer to the question keeps it, and the suggestions brought in that
+/// said it, the latest first (none for the rules' and System 1's).
+pub(crate) type Side = (String, Vec<nils_registry::suggestion::Suggestion>);
+
 /// Record 58 P1 (Wave 7b spec §12.2): where two sources disagree on an
 /// item of a verify campaign, both proposals as A and B, unlabelled, in an
-/// order the campaign's seed draws per item; null where the sources agree,
+/// order the campaign's seed draws per item; none where the sources agree,
 /// one source alone spoke, or the item is planted, which shows its planted
 /// proposal alone. The sources of an imported campaign are its imports'
 /// authors (the latest first); of a rules campaign, the pack's rules and
-/// System 1.
-fn ab_of(
+/// System 1. Each side keeps the suggestions that said it, which is where
+/// its reason is found (record 58 P1, amended 2026-12-12).
+pub(crate) fn ab_sides(
     store: &mut Store,
     c: &campaign::Campaign,
     item: i64,
     stack: i64,
     q: &campaign::Question,
     pack: Option<&nils_pack::Pack>,
-) -> Result<Value, Reply> {
+) -> Result<Option<[Side; 2]>, Reply> {
     if nils_registry::verify::planted_item(store, c.id, item)?.is_some() {
-        return Ok(Value::Null);
+        return Ok(None);
     }
-    let said: Vec<String> = if c.suggest.shows_imported() {
-        let mut seen = std::collections::BTreeSet::new();
-        nils_registry::suggestion::of_items(store, c.id, &[item])
+    let said: Vec<Side> = if c.suggest.shows_imported() {
+        let mut out: Vec<Side> = Vec::new();
+        for s in nils_registry::suggestion::of_items(store, c.id, &[item])
             .map_err(campaign_err)?
             .remove(&item)
             .unwrap_or_default()
-            .into_iter()
-            .filter(|s| seen.insert(s.value.clone()))
-            .map(|s| s.value)
-            .collect()
+        {
+            match out.iter_mut().find(|(v, _)| *v == s.value) {
+                Some((_, by)) => by.push(s),
+                None => out.push((s.value.clone(), vec![s])),
+            }
+        }
+        out
     } else {
         crate::reader::sources(store, stack, q, pack)?
             .into_iter()
-            .map(|(v, _)| v)
+            .map(|(v, _)| (v, Vec::new()))
             .collect()
     };
     if said.len() < 2 {
-        return Ok(Value::Null);
+        return Ok(None);
     }
     let seed = nils_registry::verify::planting(store, c.id)?
         .map(|p| p.seed)
         .unwrap_or_default();
-    let (a, b) = (said[0].clone(), said[1].clone());
-    let pair = if nils_registry::verify::coin(&seed, &format!("ab:{item}")) {
-        [b, a]
-    } else {
-        [a, b]
+    let mut said = said.into_iter();
+    let (Some(a), Some(b)) = (said.next(), said.next()) else {
+        return Ok(None);
     };
-    Ok(json!(
-        pair.iter()
-            .map(|v| {
-                let mut x = json!(v);
-                axes_value(&c.question, &mut x);
-                x
-            })
-            .collect::<Vec<_>>()
+    Ok(Some(
+        if nils_registry::verify::coin(&seed, &format!("ab:{item}")) {
+            [b, a]
+        } else {
+            [a, b]
+        },
     ))
+}
+
+/// The A and B of [`ab_sides`] as the item's reading says them: each an
+/// answer's value, an axes question's as an object; null where there are
+/// none.
+fn ab_json(c: &campaign::Campaign, sides: Option<&[Side; 2]>) -> Value {
+    match sides {
+        None => Value::Null,
+        Some(pair) => json!(
+            pair.iter()
+                .map(|(v, _)| {
+                    let mut x = json!(v);
+                    axes_value(&c.question, &mut x);
+                    x
+                })
+                .collect::<Vec<_>>()
+        ),
+    }
 }
 
 /// Record 45: an axes answer is kept as one text, and read as the object
@@ -6383,6 +6494,7 @@ pub(crate) fn campaign_command(home: &Home, cmd: CampaignCommand) -> Result<(), 
                     derivative_id: derivative,
                     why: why.as_deref(),
                     unsure,
+                    reasons: None,
                 },
                 &campaign::Timing {
                     suggested: suggested.as_ref().map(|(v, _)| v.as_str()),

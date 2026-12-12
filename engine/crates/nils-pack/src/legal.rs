@@ -476,6 +476,18 @@ pub fn broken(
     out
 }
 
+/// 7b: one line a reader's prompt can be built from, for every value, and
+/// where it came from: its description where the pack gives one, else the
+/// names it goes by, else its label. Record 58 P1 (amended 2026-12-12)
+/// shows it as the value's meaning on a verify item.
+pub fn meaning(v: &crate::rules::AxisValue) -> (String, &'static str) {
+    match &v.description {
+        Some(d) => (d.clone(), "description"),
+        None if !v.terms.is_empty() => (v.terms.join(", "), "terms"),
+        None => (v.label.clone(), "label"),
+    }
+}
+
 /// Record 48, the reader's search: every name a person may know each value
 /// of the asked axes by, so typing a vendor's name finds the value. Per axis,
 /// per value the question asks: its `label` where it differs from the
@@ -528,14 +540,7 @@ pub fn vocabulary(pack: &Pack, values: &BTreeMap<String, Vec<String>>) -> Value 
             if let Some(d) = &v.description {
                 e["description"] = json!(d);
             }
-            // 7b: one line a reader's prompt can be built from, for every
-            // value: its description where the pack gives one, else the
-            // names it goes by, else its label
-            let (meaning, from) = match &v.description {
-                Some(d) => (d.clone(), "description"),
-                None if !v.terms.is_empty() => (v.terms.join(", "), "terms"),
-                None => (v.label.clone(), "label"),
-            };
+            let (meaning, from) = meaning(v);
             e["meaning"] = json!(meaning);
             e["meaning_from"] = json!(from);
             per.insert(v.id.clone(), e);

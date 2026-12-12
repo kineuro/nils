@@ -2957,6 +2957,13 @@ fn build_registry() -> Vec<Table> {
                 // blind, before the rater was shown any suggestion of the
                 // item; 0 where after; null from before the mark.
                 col("blind", Type::Int),
+                // Record 58 P1, amended 2026-12-12 (spec §12.7): the
+                // rater's reason for each axis, {axis: text}, given with the
+                // answer or attached to it once later, never changing its
+                // value; and when they were kept, later than `answered_at`
+                // where they were attached after. Null where none was given.
+                col("reasons", Type::Json),
+                col("reasons_at", Type::Timestamp),
             ],
         )
         // one first answer per item, rater and round: a repeat is the same
@@ -2996,6 +3003,10 @@ fn build_registry() -> Vec<Table> {
                 col("source", Type::Text),
                 req("imported_by", Type::Text),
                 req("imported_at", Type::Timestamp),
+                // Record 58 P1, amended 2026-12-12: the source's reason for
+                // each axis, {axis: text}, where the row gave any; shown on
+                // the A/B side of a verify item that holds its value
+                col("reasons", Type::Json),
             ],
         )
         // one suggestion per item and author: an author's later import

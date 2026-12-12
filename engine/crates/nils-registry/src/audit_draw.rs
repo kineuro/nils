@@ -424,6 +424,22 @@ pub fn of_campaign(store: &mut Store, campaign: i64) -> Result<Option<Draw>, Sto
         .transpose()
 }
 
+/// The draw a verify campaign settles, where it settles one (record 58 P1,
+/// amended 2026-12-12): what an A/B side of the settle reads its rater's
+/// own reasons through, from the draw's raters' campaign.
+pub fn of_settle(store: &mut Store, campaign: i64) -> Result<Option<Draw>, StoreError> {
+    let sql = format!(
+        "{} WHERE settle_campaign_id = {} ORDER BY id",
+        select(store),
+        store.dialect().param(1, Type::Int)
+    );
+    store
+        .query(&sql, &[Param::Int(campaign)])?
+        .first()
+        .map(of_row)
+        .transpose()
+}
+
 /// The stacks of a draw, in the order drawn.
 pub fn stacks(store: &mut Store, draw: i64) -> Result<Vec<Framed>, StoreError> {
     let d = store.dialect();

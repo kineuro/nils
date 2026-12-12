@@ -16,7 +16,7 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-use dicom_core::VR;
+use dicom_core::{Tag, VR};
 use dicom_dictionary_std::tags;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use nils_dicom::synth::{self, MetaFields, TempDir};
@@ -43,20 +43,34 @@ fn fixtures() -> std::path::PathBuf {
 /// A registry of four stacks of two people, classified, made by the
 /// command line. Answers the home and the folder the files are in.
 fn registry() -> (TempDir, TempDir) {
+    registry_of(&[
+        ("P1", "1.2.3.A", DESCRIPTIONS[0], &[]),
+        ("P1", "1.2.3.B", DESCRIPTIONS[1], &[]),
+        ("P2", "1.2.3.C", DESCRIPTIONS[0], &[]),
+        ("P2", "1.2.3.D", DESCRIPTIONS[2], &[]),
+    ])
+}
+
+/// One stack's file: its person, its study, its series description and
+/// the other header elements it carries.
+type Stack<'a> = (&'a str, &'a str, &'a str, &'a [(Tag, VR, &'a str)]);
+
+/// A registry of the stacks given, one file each, classified, made by the
+/// command line. Answers the home and the folder the files are in.
+fn registry_of(stacks: &[Stack<'_>]) -> (TempDir, TempDir) {
     let home = TempDir::new("verify-home");
     let dir = TempDir::new("verify-src");
-    for (patient, study, sop, description) in [
-        ("P1", "1.2.3.A", "1.2.3.A.1.1", DESCRIPTIONS[0]),
-        ("P1", "1.2.3.B", "1.2.3.B.1.1", DESCRIPTIONS[1]),
-        ("P2", "1.2.3.C", "1.2.3.C.1.1", DESCRIPTIONS[0]),
-        ("P2", "1.2.3.D", "1.2.3.D.1.1", DESCRIPTIONS[2]),
-    ] {
-        let mut e = synth::minimal_mr(study, &format!("{study}.1"), sop);
+    for (patient, study, description, more) in stacks {
+        let sop = format!("{study}.1.1");
+        let mut e = synth::minimal_mr(study, &format!("{study}.1"), &sop);
         e.push(synth::text(tags::PATIENT_ID, VR::LO, patient));
         e.push(synth::text(tags::SERIES_DESCRIPTION, VR::LO, description));
+        for (tag, vr, v) in *more {
+            e.push(synth::text(*tag, *vr, v));
+        }
         dir.file(
             &format!("{study}/{sop}"),
-            &synth::part10(&MetaFields::mr(sop), &e, true),
+            &synth::part10(&MetaFields::mr(&sop), &e, true),
         );
     }
     let run = |args: &[&str], stdin: Option<&str>| {
@@ -794,3 +808,711 @@ fn a_verify_campaign_shows_the_proposal_first_plants_values_and_exports_counts()
             .exists()
     );
 }
+
+/// The parts of a reason, in the order every reason has them.
+const PARTS: [&str; 7] = [
+    "value",
+    "facts",
+    "words",
+    "rule",
+    "means",
+    "means_whole",
+    "said",
+];
+
+/// The keys of an object, in order.
+fn keys(v: &Value) -> Vec<String> {
+    v.as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// The header fields a reason's facts name, in order.
+fn fact_keys(r: &Value) -> Vec<String> {
+    r["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Whether a text names a word of its own, in any case; a hyphen joins a
+/// word, as in a value's name.
+fn names_word(text: &str, word: &str) -> bool {
+    let joins = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    let (t, w) = (text.to_lowercase(), word.to_lowercase());
+    t.match_indices(w.as_str()).any(|(i, _)| {
+        let before = t[..i].chars().next_back();
+        let after = t[i + w.len()..].chars().next();
+        !before.is_some_and(joins) && !after.is_some_and(joins)
+    })
+}
+
+/// Run the command line on a registry, as the curator.
+fn cli(home: &TempDir, args: &[&str]) -> String {
+    let out = nils()
+        .arg("--registry")
+        .arg(home.path())
+        .args(args)
+        .env("USER", "cleo")
+        .env("HOSTNAME", "lab")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+/// Record 58 P1, amended 2026-12-12 (gate E1): under every asked axis a
+/// verify item gives the reason for the value it shows, planted or not, in
+/// the same parts, and never a rule's name; A and B each carry their own;
+/// the words a clause matched and anyone's own words only at detail quasi;
+/// a measuring or a training campaign shows none; a rater's reasons are
+/// kept with the answer, or attached to it once, and never change its
+/// value.
+#[test]
+fn a_verify_item_gives_the_reason_for_every_value_it_shows() {
+    let (home, _src) = registry_of(&[
+        ("P1", "1.2.3.A", "t2 flair tra", FLAIR),
+        ("P1", "1.2.3.B", "t1 mprage sag", MPRAGE),
+        ("P2", "1.2.3.C", "t2 tse tra", TSE),
+        ("P2", "1.2.3.D", "t1 mprage sag", MPRAGE),
+    ]);
+    // a person decides the base of the T2-weighted stacks, as the rules
+    // did, in words of their own
+    cli(
+        &home,
+        &[
+            "classify",
+            "--review-below",
+            "1.0",
+            "--pack-dir",
+            packs().to_str().unwrap(),
+        ],
+    );
+    let listed: Value = serde_json::from_str(&cli(&home, &["review", "list", "--json"])).unwrap();
+    let t2 = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "base:low_confidence" && i["evidence"]["value"] == "T2w")
+        .unwrap_or_else(|| panic!("{listed}"))["id"]
+        .as_i64()
+        .unwrap();
+    const PERSON_SAID: &str = "a long echo time, read on the images";
+    cli(
+        &home,
+        &[
+            "review",
+            "decide",
+            &t2.to_string(),
+            "--value",
+            "T2w",
+            "--why",
+            PERSON_SAID,
+        ],
+    );
+    // the next run reads the decision in
+    cli(
+        &home,
+        &["classify", "--pack-dir", packs().to_str().unwrap()],
+    );
+
+    let server = Server::start(&home);
+    let cleo = token(
+        "cleo",
+        "Cleo Curator",
+        &[
+            "query:work",
+            "data:see",
+            "review:work",
+            "campaigns:work",
+            "places:work",
+        ],
+        "quasi",
+    );
+    let anna = token(
+        "anna",
+        "Anna Rater",
+        &["campaigns:see", "campaigns:work"],
+        "quasi",
+    );
+    let pia = token(
+        "pia",
+        "Pia Plain",
+        &["campaigns:see", "campaigns:work"],
+        "plain",
+    );
+    let principal = |t: &str| {
+        server.ok("GET", "/api/capabilities", None, t)["principal"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (anna_p, pia_p) = (principal(&anna), principal(&pia));
+    server.ok(
+        "PUT",
+        "/api/ask/selections/every-stack",
+        Some(every_stack()),
+        &cleo,
+    );
+    let axes = ["base", "technique"];
+    let make = |name: &str, more: Value| {
+        let mut body = json!({
+            "name": name, "question": {"kind": "axes", "axes": axes}, "suggest": "rules",
+            "source": {"selection": "every-stack@1"}, "raters": [anna_p, pia_p],
+        });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        server.ok("POST", "/api/campaigns", Some(body), &cleo)
+    };
+    let why_of = |c: &Value, item: i64, t: &str| {
+        let id = c["id"].as_i64().unwrap();
+        server.ok(
+            "GET",
+            &format!("/api/campaigns/{id}/items/{item}/why"),
+            None,
+            t,
+        )
+    };
+
+    // ------------------------ the truth, and the rules' names where they
+    // are shown: a deciding twin's evidence line
+    let twin = make("twin", json!({}));
+    let mut truth: BTreeMap<i64, Value> = BTreeMap::new();
+    let mut decided: BTreeMap<(i64, String), (Vec<String>, Vec<String>)> = BTreeMap::new();
+    let mut sets: BTreeSet<String> = BTreeSet::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    let mut pack_axes: BTreeSet<String> = BTreeSet::new();
+    for (item, stack) in items_of(&twin) {
+        let why = why_of(&twin, item, &cleo);
+        truth.insert(stack, why["suggested"].clone());
+        for e in why["axes"].as_array().unwrap() {
+            pack_axes.insert(e["axis"].as_str().unwrap().to_string());
+            let d = &e["decided"];
+            for r in std::iter::once(d).chain(e["voted"].as_array().into_iter().flatten()) {
+                let (set, rule) = (
+                    r["rule_set"].as_str().unwrap_or_default(),
+                    r["rule"].as_str().unwrap_or_default(),
+                );
+                if set.is_empty() {
+                    continue;
+                }
+                sets.insert(set.to_string());
+                names.insert(format!("{set}/{rule}"));
+                // a rule's own id, where it is no value's name
+                if rule.contains(':') || rule.contains('_') {
+                    names.insert(rule.to_string());
+                }
+            }
+            // a flag a clause fired on is no word of the file
+            if d["source"].as_str().is_some_and(|s| s != "text")
+                && let Some(m) = d["matched"].as_str().filter(|m| m.contains('_'))
+            {
+                names.insert(m.to_string());
+            }
+            let fields = d["header"]
+                .as_object()
+                .map(|m| m.keys().cloned().collect())
+                .unwrap_or_default();
+            let words = match (&d["source"], d["matched"].as_str()) {
+                (Value::String(s), Some(m)) if s == "text" && !m.is_empty() => vec![m.to_string()],
+                _ => Vec::new(),
+            };
+            decided.insert(
+                (stack, e["axis"].as_str().unwrap().to_string()),
+                (fields, words),
+            );
+        }
+    }
+    // a rule set that is no axis is a route, and its name is no word of an item
+    for set in &sets {
+        if !pack_axes.contains(set) {
+            names.insert(set.clone());
+        }
+    }
+    assert!(
+        truth.values().all(Value::is_object),
+        "the rules propose for every fixture stack: {truth:?}"
+    );
+    assert!(names.len() >= 6, "{names:?}");
+    let no_rule_named = |doc: &Value| {
+        let text = doc.to_string();
+        for n in &names {
+            assert!(!text.contains(n.as_str()), "the rule name {n} in {doc}");
+        }
+    };
+    let t2_stacks: BTreeSet<i64> = truth
+        .iter()
+        .filter(|(_, v)| v["base"] == "T2w")
+        .map(|(s, _)| *s)
+        .collect();
+    assert_eq!(t2_stacks.len(), 2, "{truth:?}");
+
+    // ------------------------ a verify campaign planting none: each value
+    // shown is the stack's own, with its decision's reason
+    let clean = make(
+        "clean",
+        json!({"purpose": "verify", "planted": {"share": 0.0, "seed": "none"},
+               "closes_into": "decision"}),
+    );
+    let mut true_reason: BTreeMap<(i64, String), Value> = BTreeMap::new();
+    for (item, stack) in items_of(&clean) {
+        let why = why_of(&clean, item, &anna);
+        no_rule_named(&why);
+        assert!(why["ab"].is_null(), "{why}");
+        let reasons = &why["reasons"];
+        assert_eq!(keys(reasons), axes, "{why}");
+        let plain = why_of(&clean, item, &pia);
+        no_rule_named(&plain);
+        for axis in axes {
+            let list = reasons[axis].as_array().unwrap();
+            assert_eq!(list.len(), 1, "{why}");
+            let r = &list[0];
+            assert_eq!(keys(r), PARTS, "{r}");
+            assert_eq!(r["value"], why["suggested"][axis], "{why}");
+            assert_eq!(r["value"], truth[&stack][axis], "{why}");
+            assert!(r["means"].as_str().is_some_and(|m| !m.is_empty()), "{r}");
+            let (fields, words) = &decided[&(stack, axis.to_string())];
+            assert_eq!(fact_keys(r), *fields, "{r}");
+            assert_eq!(r["words"], json!(words), "{r}");
+            for f in r["facts"].as_array().unwrap() {
+                assert_eq!(keys(f), ["key", "name", "value"], "{f}");
+                assert!(f["value"].is_string(), "{f}");
+            }
+            // a person's decision shows the person's own words, never who
+            if axis == "base" && t2_stacks.contains(&stack) {
+                assert_eq!(r["said"], PERSON_SAID, "{r}");
+            } else {
+                assert!(r["said"].is_null(), "{r}");
+            }
+            // at detail plain: the same facts and sentences, no word
+            // matched and no one's own words
+            let p = &plain["reasons"][axis][0];
+            assert_eq!(keys(p), PARTS, "{p}");
+            assert_eq!(p["facts"], r["facts"], "{p}");
+            assert_eq!(p["rule"], r["rule"], "{p}");
+            assert_eq!(p["means"], r["means"], "{p}");
+            assert_eq!(p["words"], json!([]), "{p}");
+            assert!(p["said"].is_null(), "{p}");
+            true_reason.insert((stack, axis.to_string()), r.clone());
+        }
+    }
+    let shown_part = |part: &str| {
+        true_reason.values().any(|r| match &r[part] {
+            Value::Array(a) => !a.is_empty(),
+            v => !v.is_null(),
+        })
+    };
+    for part in ["facts", "words", "rule", "said"] {
+        assert!(shown_part(part), "no reason shows {part}: {true_reason:?}");
+    }
+
+    // ------------------------ every item planted: a planted value's reason
+    // has the parts a true one has, filled the same way, and never shows
+    // the value it replaced
+    let planted = make(
+        "planted",
+        json!({"purpose": "verify", "planted": {"share": 1.0, "seed": "reasons"}}),
+    );
+    let mut plants = 0;
+    for (item, stack) in items_of(&planted) {
+        let why = why_of(&planted, item, &anna);
+        no_rule_named(&why);
+        assert!(why["ab"].is_null(), "{why}");
+        let reasons = &why["reasons"];
+        assert_eq!(keys(reasons), axes, "{why}");
+        for axis in axes {
+            let list = reasons[axis].as_array().unwrap();
+            assert_eq!(list.len(), 1, "{why}");
+            let r = &list[0];
+            let t = &true_reason[&(stack, axis.to_string())];
+            assert_eq!(keys(r), PARTS, "{r}");
+            assert_eq!(r["value"], why["suggested"][axis], "{why}");
+            assert!(r["means"].as_str().is_some_and(|m| !m.is_empty()), "{r}");
+            assert!(r["rule"].is_null() || r["rule"].is_string(), "{r}");
+            assert!(
+                r["means_whole"].is_null() || r["means_whole"].is_string(),
+                "{r}"
+            );
+            // the axis's own facts and words, planted or not
+            assert_eq!(r["facts"], t["facts"], "{r} against {t}");
+            assert_eq!(r["words"], t["words"], "{r} against {t}");
+            if r["value"] == t["value"] {
+                continue;
+            }
+            plants += 1;
+            assert!(r["said"].is_null(), "{r}");
+            assert_ne!(r["means"], t["means"], "{r} against {t}");
+            let replaced = t["value"].as_str().unwrap();
+            // never the value it replaced: not in its value, its meaning,
+            // a rule's sentence or anyone's words on any axis of the item,
+            // nor anywhere in the item but the file's own text
+            for x in axes {
+                let o = &reasons[x][0];
+                for part in ["rule", "said"] {
+                    if let Some(text) = o[part].as_str() {
+                        assert!(!names_word(text, replaced), "{replaced} in {o}");
+                    }
+                }
+            }
+            let mut rest = why.clone();
+            for k in ["header", "texts", "physics", "private"] {
+                rest.as_object_mut().unwrap().remove(k);
+            }
+            for x in axes {
+                for part in ["facts", "words", "means", "means_whole"] {
+                    rest["reasons"][x][0][part] = Value::Null;
+                }
+            }
+            let mut all = Vec::new();
+            strings_in(&rest, &mut all);
+            assert!(
+                !all.iter().any(|s| names_word(s, replaced)),
+                "{replaced} in {rest}"
+            );
+        }
+    }
+    assert!(plants >= 3, "a plant on every stack the rules propose for");
+
+    // ------------------------ a measuring and a training campaign show no
+    // reason, before the answer or after it
+    for purpose in ["measure", "train"] {
+        let c = make(purpose, json!({"purpose": purpose, "raters": [anna_p]}));
+        let cid = c["id"].as_i64().unwrap();
+        let claimed = server.ok(
+            "POST",
+            &format!("/api/campaigns/{cid}/claim"),
+            Some(json!({})),
+            &anna,
+        );
+        let item = claimed["item"]["id"].as_i64().unwrap();
+        let a = claimed["assignment"]["id"].as_i64().unwrap();
+        let why = why_of(&c, item, &anna);
+        assert_eq!(why["blind"], true, "{purpose}: {why}");
+        assert!(why.get("reasons").is_none(), "{purpose}: {why}");
+        server.ok(
+            "POST",
+            &format!("/api/campaigns/{cid}/assignments/{a}/answer"),
+            Some(json!({"value": {"base": "T1w", "technique": "MPRAGE"}})),
+            &anna,
+        );
+        let why = why_of(&c, item, &anna);
+        assert_eq!(why["blind"], false, "{purpose}: {why}");
+        assert!(why.get("reasons").is_none(), "{purpose}: {why}");
+    }
+
+    // ------------------------ A and B each carry their own reason: the
+    // value the stack holds its decision's, the other its source's words,
+    // a side without words its meaning alone
+    let imported = make(
+        "imported",
+        json!({"purpose": "verify", "suggest": "imported",
+               "planted": {"share": 0.0, "seed": "none"}}),
+    );
+    let iid = imported["id"].as_i64().unwrap();
+    let mprage: Vec<(i64, i64)> = items_of(&imported)
+        .into_iter()
+        .filter(|(_, s)| truth[s]["technique"] == "MPRAGE")
+        .collect();
+    assert_eq!(mprage.len(), 2, "{truth:?}");
+    let import = |rows: Value| {
+        server.call(
+            "POST",
+            &format!("/api/campaigns/{iid}/suggestions"),
+            Some(json!({"suggestions": rows})),
+            &cleo,
+        )
+    };
+    let joint = |technique: &str| json!({"base": "T1w", "technique": technique}).to_string();
+    for bad in [
+        json!({"modifier": "not asked"}),
+        json!("one text"),
+        json!({"technique": ["a list"]}),
+    ] {
+        let (status, doc) = import(json!([{"item": mprage[0].0, "value": joint("MPRAGE"),
+                                            "author": "model-a", "reasons": bad}]));
+        assert_eq!(status, 400, "{bad}: {doc}");
+    }
+    const SAID_A: &str = "the name says mprage";
+    const SAID_B: &str = "an echo train as an EPI has";
+    let (status, doc) = import(json!([
+        {"item": mprage[0].0, "value": joint("MPRAGE"), "author": "model-a",
+         "reasons": {"technique": SAID_A}},
+        {"item": mprage[1].0, "value": joint("MPRAGE"), "author": "model-a",
+         "reasons": {"technique": SAID_A}},
+    ]));
+    assert_eq!(status, 200, "{doc}");
+    let (status, doc) = import(json!([
+        {"item": mprage[0].0, "value": joint("GRE-EPI"), "author": "model-b",
+         "reasons": {"technique": SAID_B}},
+        {"item": mprage[1].0, "value": joint("GRE-EPI"), "author": "model-b"},
+    ]));
+    assert_eq!(status, 200, "{doc}");
+    for (n, (item, stack)) in mprage.iter().enumerate() {
+        let why = why_of(&imported, *item, &anna);
+        no_rule_named(&why);
+        let ab = why["ab"].as_array().unwrap_or_else(|| panic!("{why}"));
+        let reasons = &why["reasons"];
+        assert_eq!(keys(reasons), axes, "{why}");
+        // the axis A and B agree on: one reason, the value's own
+        let base = reasons["base"].as_array().unwrap();
+        assert_eq!(base.len(), 1, "{why}");
+        assert_eq!(base[0], true_reason[&(*stack, "base".to_string())], "{why}");
+        // the axis they differ on: one reason per side, in their order
+        let list = reasons["technique"].as_array().unwrap();
+        assert_eq!(list.len(), 2, "{why}");
+        let t = &true_reason[&(*stack, "technique".to_string())];
+        for (side, r) in ab.iter().zip(list) {
+            assert_eq!(keys(r), PARTS, "{r}");
+            assert_eq!(r["value"], side["technique"], "{why}");
+            assert!(r["means"].as_str().is_some_and(|m| !m.is_empty()), "{r}");
+            if r["value"] == "MPRAGE" {
+                for part in ["facts", "words", "rule", "means", "means_whole"] {
+                    assert_eq!(r[part], t[part], "{part}: {r} against {t}");
+                }
+                assert_eq!(r["said"], SAID_A, "{r}");
+            } else {
+                assert_eq!(r["value"], "GRE-EPI", "{r}");
+                assert_eq!(r["facts"], json!([]), "{r}");
+                assert_eq!(r["words"], json!([]), "{r}");
+                assert!(r["rule"].is_null(), "{r}");
+                if n == 0 {
+                    assert_eq!(r["said"], SAID_B, "{r}");
+                } else {
+                    assert!(r["said"].is_null(), "the meaning alone: {r}");
+                }
+            }
+        }
+        // at detail plain no one's words, from either side
+        let plain = why_of(&imported, *item, &pia);
+        for r in plain["reasons"]["technique"].as_array().unwrap() {
+            assert!(r["said"].is_null(), "{r}");
+            assert_eq!(r["words"], json!([]), "{r}");
+        }
+        assert!(
+            !plain.to_string().contains(SAID_A) && !plain.to_string().contains(SAID_B),
+            "{plain}"
+        );
+    }
+
+    // ------------------------ a rater's reasons are kept with the answer,
+    // or attached once to an answer given without them; never the value
+    let cid = clean["id"].as_i64().unwrap();
+    let mut answered: Vec<(i64, i64, Value)> = Vec::new();
+    for n in 0..4 {
+        let claimed = server.ok(
+            "POST",
+            &format!("/api/campaigns/{cid}/claim"),
+            Some(json!({})),
+            &anna,
+        );
+        let item = claimed["item"]["id"].as_i64().unwrap();
+        let a = claimed["assignment"]["id"].as_i64().unwrap();
+        let value = truth[&claimed["item"]["stack_id"].as_i64().unwrap()].clone();
+        let mut body = json!({"value": value});
+        if n == 0 {
+            body["reasons"] = json!({"base": "  TR and TE  ", "technique": "the sequence name"});
+        }
+        if n == 1 {
+            let mut bad = body.clone();
+            bad["reasons"] = json!({"modifier": "not asked"});
+            let (status, doc) = server.call(
+                "POST",
+                &format!("/api/campaigns/{cid}/assignments/{a}/answer"),
+                Some(bad),
+                &anna,
+            );
+            assert_eq!(status, 400, "{doc}");
+            // a reason box left empty is no reason, and never refuses
+            body["reasons"] = json!({"base": "  ", "technique": null});
+        }
+        let done = server.ok(
+            "POST",
+            &format!("/api/campaigns/{cid}/assignments/{a}/answer"),
+            Some(body),
+            &anna,
+        );
+        answered.push((done["answer"].as_i64().unwrap(), a, value));
+        let _ = item;
+    }
+    let answers_of = || -> BTreeMap<i64, Value> {
+        server.ok("GET", &format!("/api/campaigns/{cid}/answers"), None, &cleo)["answers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| (a["id"].as_i64().unwrap(), a.clone()))
+            .collect()
+    };
+    let before = answers_of();
+    let (first, second, third) = (answered[0].0, answered[1].0, answered[2].0);
+    assert_eq!(
+        before[&first]["reasons"],
+        json!({"base": "TR and TE", "technique": "the sequence name"}),
+        "{:?}",
+        before[&first]
+    );
+    assert!(
+        before[&first]["reasons_at"].is_string(),
+        "{:?}",
+        before[&first]
+    );
+    assert!(
+        before[&second]["reasons"].is_null(),
+        "{:?}",
+        before[&second]
+    );
+    assert!(
+        before[&second]["reasons_at"].is_null(),
+        "{:?}",
+        before[&second]
+    );
+    // an answer given again on its assignment does not bring reasons in
+    let (status, doc) = server.call(
+        "POST",
+        &format!("/api/campaigns/{cid}/assignments/{}/answer", answered[2].1),
+        Some(json!({"value": answered[2].2, "reasons": {"base": "late"}})),
+        &anna,
+    );
+    assert_eq!(status, 409, "{doc}");
+    assert!(doc.to_string().contains("/reasons"), "{doc}");
+    // the door of its own, once, by who answered, reasons alone
+    let attach = |answer: i64, body: Value, t: &str| {
+        server.call(
+            "POST",
+            &format!("/api/campaigns/{cid}/answers/{answer}/reasons"),
+            Some(body),
+            t,
+        )
+    };
+    let (status, doc) = attach(
+        second,
+        json!({"reasons": {"base": "x"}, "value": {"base": "PDw", "technique": "TSE"}}),
+        &anna,
+    );
+    assert_eq!(status, 400, "the value never changes here: {doc}");
+    let (status, doc) = attach(second, json!({"reasons": {"base": "mine"}}), &pia);
+    assert_eq!(status, 403, "another's answer: {doc}");
+    let (status, doc) = attach(second, json!({"reasons": {"modifier": "x"}}), &anna);
+    assert_eq!(status, 400, "{doc}");
+    let (status, doc) = attach(second, json!({"reasons": {}}), &anna);
+    assert_eq!(status, 400, "{doc}");
+    // a blank reason is none, and attaches nothing
+    let (status, doc) = attach(second, json!({"reasons": {"base": "  "}}), &anna);
+    assert_eq!(status, 400, "{doc}");
+    let (status, doc) = attach(first, json!({"reasons": {"base": "again"}}), &anna);
+    assert_eq!(status, 409, "kept with the answer already: {doc}");
+    let (status, doc) = attach(
+        second,
+        json!({"reasons": {"technique": "the inversion"}}),
+        &anna,
+    );
+    assert_eq!(status, 200, "{doc}");
+    assert_eq!(
+        doc["reasons"],
+        json!({"technique": "the inversion"}),
+        "{doc}"
+    );
+    assert!(doc["reasons_at"].is_string(), "{doc}");
+    assert_eq!(doc["value"], answers_of()[&second]["value"], "{doc}");
+    let (status, doc) = attach(second, json!({"reasons": {"base": "twice"}}), &anna);
+    assert_eq!(status, 409, "once: {doc}");
+    let after = answers_of();
+    assert_eq!(
+        after[&second]["reasons"],
+        json!({"technique": "the inversion"}),
+        "{:?}",
+        after[&second]
+    );
+    assert!(
+        after[&second]["reasons_at"].is_string(),
+        "{:?}",
+        after[&second]
+    );
+    for (id, a) in &before {
+        assert_eq!(after[id]["value"], a["value"], "the value never changes");
+        assert_eq!(after[id]["superseded_by"], a["superseded_by"], "{a}");
+    }
+    assert_eq!(after.len(), before.len(), "no answer is added");
+    let third_now = &after[&third];
+    assert!(third_now["reasons"].is_null(), "{third_now}");
+    // the rater's own rows say when reasons were kept
+    let mine = server.ok("GET", &format!("/api/campaigns/{cid}/mine"), None, &anna);
+    let rows = mine["answers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{mine}"));
+    let kept: BTreeSet<i64> = rows
+        .iter()
+        .filter(|r| r["reasons_at"].is_string())
+        .map(|r| r["answer"].as_i64().unwrap())
+        .collect();
+    assert_eq!(kept, [first, second].into(), "{mine}");
+
+    // ------------------------ a decision a campaign's close wrote keeps the
+    // engine's line, which names the campaign and may name who adjudicated:
+    // never shown as anyone's words
+    server.ok(
+        "POST",
+        &format!("/api/campaigns/{cid}/close"),
+        Some(json!({})),
+        &cleo,
+    );
+    cli(
+        &home,
+        &["classify", "--pack-dir", packs().to_str().unwrap()],
+    );
+    let later = make(
+        "later",
+        json!({"purpose": "verify", "planted": {"share": 0.0, "seed": "none"}}),
+    );
+    for (item, _) in items_of(&later) {
+        let why = why_of(&later, item, &anna);
+        no_rule_named(&why);
+        for axis in axes {
+            let r = &why["reasons"][axis][0];
+            assert!(r["said"].is_null(), "{r}");
+        }
+        let text = why["reasons"].to_string();
+        assert!(!text.contains("clean") && !text.contains(&anna_p), "{text}");
+    }
+}
+
+const FLAIR: &[(Tag, VR, &str)] = &[
+    (tags::SEQUENCE_NAME, VR::SH, "*tir2d1rr99"),
+    (tags::IMAGE_TYPE, VR::CS, "ORIGINAL\\PRIMARY\\M\\ND"),
+    (tags::SCANNING_SEQUENCE, VR::CS, "SE\\IR"),
+    (tags::MR_ACQUISITION_TYPE, VR::CS, "2D"),
+    (tags::ECHO_TIME, VR::DS, "100"),
+    (tags::REPETITION_TIME, VR::DS, "9000"),
+    (tags::INVERSION_TIME, VR::DS, "2500"),
+    (tags::MANUFACTURER, VR::LO, "SIEMENS"),
+];
+
+const MPRAGE: &[(Tag, VR, &str)] = &[
+    (tags::SEQUENCE_NAME, VR::SH, "*tfl3d1_16ns"),
+    (tags::IMAGE_TYPE, VR::CS, "ORIGINAL\\PRIMARY\\M\\ND\\NORM"),
+    (tags::SCANNING_SEQUENCE, VR::CS, "GR\\IR"),
+    (tags::SEQUENCE_VARIANT, VR::CS, "SK\\SP\\MP"),
+    (tags::MR_ACQUISITION_TYPE, VR::CS, "3D"),
+    (tags::ECHO_TIME, VR::DS, "2.98"),
+    (tags::REPETITION_TIME, VR::DS, "2300"),
+    (tags::INVERSION_TIME, VR::DS, "900"),
+    (tags::FLIP_ANGLE, VR::DS, "9"),
+    (tags::MANUFACTURER, VR::LO, "SIEMENS"),
+];
+
+const TSE: &[(Tag, VR, &str)] = &[
+    (tags::SEQUENCE_NAME, VR::SH, "*tse2d1_15"),
+    (tags::IMAGE_TYPE, VR::CS, "ORIGINAL\\PRIMARY\\M\\ND"),
+    (tags::SCANNING_SEQUENCE, VR::CS, "SE"),
+    (tags::MR_ACQUISITION_TYPE, VR::CS, "2D"),
+    (tags::ECHO_TIME, VR::DS, "100"),
+    (tags::REPETITION_TIME, VR::DS, "5000"),
+    (tags::MANUFACTURER, VR::LO, "SIEMENS"),
+];

@@ -50,6 +50,10 @@ pub struct Given {
     pub confidences: BTreeMap<String, f64>,
     /// Who suggested it, where the row says; else the import's author.
     pub author: Option<String>,
+    /// Record 58 P1, amended 2026-12-12: the source's reason for each axis,
+    /// `{axis: text}`, where the row gives any; held to the question as an
+    /// answer's reasons are ([`campaign::reasons_kept`]).
+    pub reasons: Option<Value>,
 }
 
 /// Read a tab-separated file of suggestions. The first line names the
@@ -114,6 +118,7 @@ pub fn parse_tsv(text: &str) -> Result<(Vec<Given>, i64), Error> {
             value: cell(value).map(str::to_string),
             confidences: BTreeMap::new(),
             author: cell(author).map(str::to_string),
+            reasons: None,
         };
         let mut ok = true;
         for (i, into) in [(item, &mut g.item), (stack, &mut g.stack)] {
@@ -252,6 +257,7 @@ struct Ready {
     author: String,
     confidences: Option<BTreeMap<String, f64>>,
     confidence: Option<f64>,
+    reasons: Option<Value>,
 }
 
 /// Import suggestions into an open campaign that asks an axis or an axes
@@ -414,6 +420,8 @@ fn prepare(store: &mut Store, c: &campaign::Campaign, im: &Import<'_>) -> Result
             continue;
         };
         let confidence = confidences.get(&value).copied();
+        // record 58 P1, amended: the source's reasons, per asked axis
+        let reasons = campaign::reasons_kept(&question, g.reasons.as_ref())?;
         // the items it is for
         let mut targets: BTreeSet<i64> = BTreeSet::new();
         if let Some(i) = g.item
@@ -448,6 +456,7 @@ fn prepare(store: &mut Store, c: &campaign::Campaign, im: &Import<'_>) -> Result
                     author: author.clone(),
                     confidences: (!confidences.is_empty()).then(|| confidences.clone()),
                     confidence,
+                    reasons: reasons.clone(),
                 },
             );
         }
@@ -505,6 +514,9 @@ fn write_ready(
                     im.source.map_or(Param::Null, Param::from),
                     Param::from(im.who),
                     Param::from(now),
+                    r.reasons
+                        .as_ref()
+                        .map_or(Param::Null, |m| Param::from(m.to_string())),
                 ]
             })
             .collect();
@@ -522,6 +534,7 @@ fn write_ready(
                     "source",
                     "imported_by",
                     "imported_at",
+                    "reasons",
                 ],
             ),
             &rows,
@@ -571,6 +584,9 @@ pub struct Suggestion {
     pub source: Option<String>,
     pub imported_by: String,
     pub imported_at: String,
+    /// Record 58 P1, amended 2026-12-12: the source's reason for each axis,
+    /// `{axis: text}`, or none.
+    pub reasons: Option<Value>,
 }
 
 impl Suggestion {
@@ -580,11 +596,12 @@ impl Suggestion {
             "author": self.author, "confidences": self.confidences,
             "confidence": self.confidence, "source": self.source,
             "imported_by": self.imported_by, "imported_at": self.imported_at,
+            "reasons": self.reasons,
         })
     }
 }
 
-const COLUMNS: [&str; 11] = [
+const COLUMNS: [&str; 12] = [
     "id",
     "campaign_id",
     "item_id",
@@ -596,6 +613,7 @@ const COLUMNS: [&str; 11] = [
     "source",
     "imported_by",
     "imported_at",
+    "reasons",
 ];
 
 fn suggestion_of(r: &Row) -> Result<Suggestion, StoreError> {
@@ -614,6 +632,10 @@ fn suggestion_of(r: &Row) -> Result<Suggestion, StoreError> {
         source: r.opt_text(8)?.map(str::to_string),
         imported_by: r.text(9)?.to_string(),
         imported_at: r.text(10)?.to_string(),
+        reasons: r
+            .opt_text(11)?
+            .and_then(|t| serde_json::from_str(t).ok())
+            .filter(|v: &Value| !v.is_null()),
     })
 }
 

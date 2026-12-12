@@ -246,6 +246,7 @@ fn give<'a>(assignment: i64, who: &'a str, value: &'a str) -> Given<'a> {
         derivative_id: None,
         why: None,
         unsure: false,
+        reasons: None,
     }
 }
 
@@ -278,6 +279,7 @@ fn suggest(reg: &mut Registry, campaign: i64, values: &[(i64, &str)], author: &s
             value: Some(value.to_string()),
             confidences: BTreeMap::new(),
             author: None,
+            reasons: None,
         })
         .collect();
     let names = BTreeMap::new();

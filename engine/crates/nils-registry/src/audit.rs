@@ -162,6 +162,9 @@ pub enum Action {
     /// the voters' readings, and a cause given for an axis of an answer.
     CampaignAb,
     CampaignCause,
+    /// Record 58 P1, amended 2026-12-12: a rater's reasons attached once to
+    /// their own answer, its value unchanged.
+    CampaignReasons,
     /// Post-contrast gold, pair mode: a pair campaign made, with its counts
     /// and the seed's digest.
     CampaignPair,
@@ -311,6 +314,7 @@ impl Action {
             Action::CampaignRaters => "campaign.raters",
             Action::CampaignAb => "campaign.ab",
             Action::CampaignCause => "campaign.cause",
+            Action::CampaignReasons => "campaign.reasons",
             Action::CampaignPair => "campaign.pair",
             Action::CampaignAnchored => "campaign.anchored",
             Action::LabelsExport => "labels.export",
@@ -386,6 +390,7 @@ impl Action {
                 | Action::CampaignRaters
                 | Action::CampaignAb
                 | Action::CampaignCause
+                | Action::CampaignReasons
                 | Action::CampaignPair
                 | Action::CampaignAnchored
                 | Action::LabelsExport

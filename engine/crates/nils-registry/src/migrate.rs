@@ -11,7 +11,7 @@ use crate::schema::{self, ID_TYPES, Table, linkage_tables, registry_tables};
 use crate::store::{Error, Param, Store};
 
 /// The version this binary writes.
-pub const SCHEMA_VERSION: i64 = 121;
+pub const SCHEMA_VERSION: i64 = 122;
 
 /// Which of the two stores a migration runs against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -538,7 +538,24 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 121,
         apply: a_subject_s_id_types_are_kept_beside_it,
     },
+    Migration {
+        version: 122,
+        apply: an_answer_keeps_the_rater_s_reasons,
+    },
 ];
+
+/// Schema 122 (2026-12-12, record 58 P1 as amended): a campaign's answer
+/// keeps the rater's reason for each axis (`reasons`) and when it was kept
+/// (`reasons_at`), and a suggestion brought in keeps the source's
+/// (`reasons`). The columns are added empty, since no answer or suggestion
+/// before carried a reason; whoever may read the tables may read them.
+fn an_answer_keeps_the_rater_s_reasons(store: &mut Store, kind: Kind) -> Result<(), Error> {
+    if kind != Kind::Registry {
+        return Ok(());
+    }
+    add_columns(store, "campaign_answer", &["reasons", "reasons_at"])?;
+    add_columns(store, "campaign_suggestion", &["reasons"])
+}
 
 /// Schema 121 (2026-12-06): the ID types each subject holds an ID of are
 /// kept in the registry (`subject_id_type`), by name, so a question can
