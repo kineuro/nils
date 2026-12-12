@@ -59,8 +59,10 @@ rules:
     clauses:
       - {when: {axis: body_part, is: chest}, cite: 'a chest', source: body_part}
     set: {body_region: chest}
+    why: 'a chest is its own region: the coarse mode folds nothing else into the chest'
 
   other:
     clauses:
       - {when: {axis: body_part, is: other}, cite: 'another body part, or not known', source: body_part}
     set: {body_region: other}
+    why: 'a body part that is none of the named ones, or not known, stays other in the coarse mode'

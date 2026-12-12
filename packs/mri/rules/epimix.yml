@@ -41,6 +41,7 @@ rules:
     # stated (record 48, conventions round 3, case 28; NeuroMix's authors).
     set: {base: 'T1w', base_basis: physics, contrast_mix: null, modifier: [FLAIR], technique: EPI, directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named T1 FLAIR is its T1w FLAIR block, read out by EPI'
 
   # A single-shot fast spin echo readout, which NeuroMix uses for its FLAIR
   # to avoid the geometric distortion an echo-planar readout brings.
@@ -67,6 +68,7 @@ rules:
         tier: keywords
     set: {base: 'T2w', base_basis: physics, contrast_mix: null, modifier: [FLAIR], technique: SS-TSE, directory_type: anat}
     confidence: 0.9
+    why: 'a T2 FLAIR output of NeuroMix, or one naming a single-shot fast spin echo (SSFSE, HASTE), is a T2w FLAIR read out by SS-TSE'
 
   t2_flair_epi:
     clauses:
@@ -81,12 +83,14 @@ rules:
         tier: keywords
     set: {base: 'T2w', base_basis: physics, contrast_mix: null, modifier: [FLAIR], technique: 'SE-EPI', directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix output named T2 FLAIR, with no single-shot fast spin echo word, is its T2w FLAIR block, read out by SE-EPI'
 
   swi_3depi:
     clauses:
       - {keywords: [swi], tier: keywords}
     set: {base: SWI, base_basis: physics, contrast_mix: null, construct: [SWI], technique: EPI, directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named SWI is its susceptibility-weighted block, base SWI, read out by EPI'
 
   adc:
     clauses:
@@ -95,6 +99,7 @@ rules:
     # case 12; sealed-1 A10: the route gave the b0 DWI-EPI and these SE-EPI).
     set: {base: DWI, base_basis: physics, contrast_mix: null, construct: [ADC], technique: 'DWI-EPI', directory_type: dwi}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named ADC is the ADC map of its diffusion block, base DWI, from a DWI-EPI'
 
   iso_dwi:
     clauses:
@@ -104,18 +109,21 @@ rules:
     # isoDWI"), where the deep research, case 25, had isoDWI.
     set: {base: DWI, base_basis: physics, contrast_mix: null, construct: [Trace], technique: 'DWI-EPI', directory_type: dwi}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named isoDWI is the trace image of its diffusion block, base DWI, from a DWI-EPI'
 
   t2star:
     clauses:
       - {keywords: [t2star, 't2*', 'gradient-echo', 'gradient echo'], tier: keywords}
     set: {base: 'T2*w', base_basis: physics, contrast_mix: null, technique: 'GRE-EPI', directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named T2* or gradient echo is its T2*w block, read out by GRE-EPI'
 
   t1w_3depi:
     clauses:
       - {when: {all: [{text: search_text, any_substring: ['3d-epi', 3depi, '3d epi']}, {text: search_text, matches: '\bt1(?:w|flair|\s|$|-)'}]}, cite: 'a 3D echo-planar t1', source: text, tier: keywords}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null, technique: EPI, directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named a 3D EPI T1 is its T1w block, read out by EPI'
 
   t2w_ssfse:
     clauses:
@@ -130,6 +138,7 @@ rules:
         tier: keywords
     set: {base: 'T2w', base_basis: physics, contrast_mix: null, technique: SS-TSE, directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named T2, not FLAIR, on a single-shot fast spin echo (SSFSE, HASTE) is its T2w block, read out by SS-TSE'
 
   t2w_fse:
     clauses:
@@ -145,6 +154,7 @@ rules:
         tier: keywords
     set: {base: 'T2w', base_basis: physics, contrast_mix: null, technique: TSE, directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named T2, not FLAIR, on a fast spin echo that is not single-shot is its T2w block, read out by TSE'
 
   t2w_epi:
     clauses:
@@ -158,6 +168,7 @@ rules:
         tier: keywords
     set: {base: 'T2w', base_basis: physics, contrast_mix: null, technique: 'SE-EPI', directory_type: anat}
     confidence: 0.9
+    why: 'an EPIMix or NeuroMix output named T2, and not FLAIR, single-shot or fast spin echo, is its T2w block, read out by SE-EPI'
 
   # The text said nothing useful; the inversion and echo times still can.
   ti_long_flair:
@@ -165,6 +176,7 @@ rules:
       - {when: {field: inversion_time, gt: 2000}, cite: 'a long inversion time', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null, modifier: [FLAIR], technique: 'SE-EPI', directory_type: anat}
     confidence: 0.8
+    why: 'an EPIMix or NeuroMix output its name does not identify, at TI over 2,000 ms, which nulls fluid: its T2w FLAIR block, read out by SE-EPI'
 
   ti_short_t1_flair:
     clauses:
@@ -172,9 +184,11 @@ rules:
     # MRI pack 0.21.0: EPI, as the named T1 FLAIR above.
     set: {base: 'T1w', base_basis: physics, contrast_mix: null, modifier: [FLAIR], technique: EPI, directory_type: anat}
     confidence: 0.8
+    why: 'an EPIMix or NeuroMix output its name does not identify, at TI 500 to 750 ms and TE under 40 ms: its T1w FLAIR block, read out by EPI'
 
   te_short_t2star:
     clauses:
       - {when: {all: [{field: inversion_time, eq: 0}, {field: echo_time, gt: 0}, {field: echo_time, lt: 60}]}, cite: 'no inversion and a short echo time', source: physics, tier: physics}
     set: {base: 'T2*w', base_basis: physics, contrast_mix: null, technique: 'GRE-EPI', directory_type: anat}
     confidence: 0.8
+    why: 'an EPIMix or NeuroMix output its name does not identify, at inversion time 0 and TE under 60 ms: its T2*w block, read out by GRE-EPI'

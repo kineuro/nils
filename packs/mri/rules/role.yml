@@ -99,6 +99,7 @@ rules:
         cite: 'an anatomical T1w acquisition that is not a T1-FLAIR'
         source: axes
     set: {role: t1w}
+    why: 'an anatomical acquisition of base T1w, with no FLAIR modifier and no mixed weighting, is a candidate for the session''s main T1w'
 
   flair:
     clauses:
@@ -112,6 +113,7 @@ rules:
         cite: 'an anatomical T2w acquisition with a FLAIR modifier'
         source: axes
     set: {role: flair}
+    why: 'an anatomical acquisition of base T2w with a FLAIR modifier, and no mixed weighting, is a candidate for the session''s main FLAIR'
 
   # Record 51 R8: a T2w that is not a FLAIR. Ours, not v0's: v0's cohort pick
   # knew T1w and FLAIR only. A balanced steady state is T2w by this pack's
@@ -129,3 +131,4 @@ rules:
         cite: 'an anatomical T2w acquisition that is not a FLAIR'
         source: axes
     set: {role: t2w}
+    why: 'an anatomical acquisition of base T2w, with no FLAIR modifier and no mixed weighting, is a candidate for the session''s main T2w'

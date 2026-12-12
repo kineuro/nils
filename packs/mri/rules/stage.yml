@@ -31,6 +31,7 @@ rules:
     clauses:
       - {when: {all: [has_phase, {not: has_magnitude}]}, cite: has_phase, source: flags, tier: exclusive}
     set: {construct: [Phase], technique: 'ME-GRE', directory_type: anat}
+    why: 'an image of a STAGE scan whose header says phase and not magnitude is its phase, from a multi-echo gradient echo (ME-GRE)'
 
   magnitude:
     clauses:

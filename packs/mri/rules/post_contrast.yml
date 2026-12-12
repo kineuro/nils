@@ -44,3 +44,4 @@ rules:
     clauses:
       - {keywords: {bucket: contrast_positive}, field: technique_text, tier: keywords}
     set: {post_contrast: given}
+    why: 'a word in the series'' own text says contrast was given (Gd, +C, post contrast, an agent''s name), and no word says it was not'

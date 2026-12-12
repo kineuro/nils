@@ -41,8 +41,10 @@ rules:
       provenance: null
       body_part: null
       post_contrast: null
+    why: 'an image type saying screenshot, screen save or pasted marks a capture of a screen, not an image of a person: ruled out'
 
   error_map:
     clauses:
       - {flag: is_error, tier: exclusive}
     set: *blank
+    why: 'an image type that marks an error map or an error message is no image of a person, so it is ruled out'

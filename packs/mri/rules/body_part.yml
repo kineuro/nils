@@ -78,18 +78,21 @@ rules:
       - {when: {all: [{text: anatomy_text, any_substring: &neck ['neck', 'nacke', 'hals', 'nakke', 'nek']}, {text: anatomy_text, any_substring: &brain ['fmri', 'bold', 'resting state', 'rs-fmri', 'task-fmri', 'rest-fmri', 'rsfmri', 'rfmri', 'hippocampus', 'amygdala', 'thalamus', 'putamen', 'caudate', 'cortex', 'cortical', 'subcortical', 'white matter', 'gray matter', 'grey matter', 'corpus callosum', 'cerebral', 'cerebellum', 'cerebellar', 'frontal', 'parietal', 'temporal', 'occipital', 'brainstem', 'midbrain', 'pons', 'brain', 'head', 'neuro', 'hcp', 'adni', 'abcd', 'hj rna', 'hjarna', 'huvud', 'kopf', 'gehirn', 'hirn', 'sch del', 'schadel', 'cerveau', 'encephale', 'cr ne', 'crane', 'hersenen', 'hoofd']}]}, cite: 'a neck and a brain', source: text, tier: keywords}
     set: {body_part: brain-neck}
     confidence: 0.65
+    why: 'the series'' own words name both the neck and the brain or the head, so the scan covers both'
 
   neck:
     clauses:
       - {field: anatomy_text, keywords: *neck, tier: keywords}
     set: {body_part: neck}
     confidence: 0.65
+    why: 'the series'' own words name the neck (neck, hals, nacke, nakke, nek), so the scan is of the neck'
 
   brain:
     clauses:
       - {field: anatomy_text, keywords: *brain, tier: keywords}
     set: {body_part: brain}
     confidence: 0.65
+    why: 'the series'' own words name the brain or the head (brain, head, neuro, a brain structure, fMRI), so the scan is of the brain'
 
   # --- 2. the coil. Only a spine coil says which part it was on: 36 stacks
   # of five protocols were received on one and every one was a spine, four
@@ -158,18 +161,21 @@ rules:
       - {when: {all: [{text: stated_anatomy_text, any_substring: *neck}, {text: stated_anatomy_text, any_substring: *brain}]}, cite: 'a neck and a brain stated', source: text, tier: keywords}
     set: {body_part: brain-neck}
     confidence: 0.65
+    why: 'the BodyPartExamined tag names both the neck and the brain or the head, where nothing in the series itself named a part'
 
   stated_neck:
     clauses:
       - {field: stated_anatomy_text, keywords: *neck, tier: keywords}
     set: {body_part: neck}
     confidence: 0.65
+    why: 'the BodyPartExamined tag names the neck, where nothing in the series itself named a part'
 
   stated_brain:
     clauses:
       - {field: stated_anatomy_text, keywords: *brain, tier: keywords}
     set: {body_part: brain}
     confidence: 0.65
+    why: 'the BodyPartExamined tag names the brain or the head, where nothing in the series itself named a part'
 
   # v0's last resort, and only when the text said nothing at all: a sagittal
   # image far taller than it is wide is a spine. This is the one rule that
@@ -187,3 +193,4 @@ rules:
         tier: physics
     set: {body_part: spine}
     confidence: 0.6
+    why: 'a sagittal field of view at least 1.4 times taller than it is wide is a spine: the last resort, where nothing named a part'

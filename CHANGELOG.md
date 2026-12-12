@@ -50,6 +50,14 @@ After the update, add this release's body-part and System 1 pipelines that a sit
 - The body-part package is 0.6.1 and the System 1 package 0.1.1, so their images are new versions to a site that installed the earlier builds. Every descriptor of the body-part package names the package's version as its tool version, and a test holds it to that.
 - A release builds a model image only under a version no earlier release shipped another image as: where a package's files changed since the release that last shipped its image and its version did not, the release stops and says which version to raise (`scripts/release-image-reuse.sh`). Every pull request runs the same check (`scripts/check-image-versions.sh`), and a check that each package states one version in its `pyproject.toml`, its `__version__` and its descriptors (`scripts/release-descriptors.py versions`).
 
+## [pack-mri-v1.6.1] - 2026-12-12
+
+The MRI pack 1.6.1: every rule says why it decides as it does. It works with the engines 1.6.0 did (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently.
+
+### Added
+
+- A `why:` on each of the 137 rules that had none, so every rule of the pack says in one plain sentence what it looks for and why that gives its value: the sentence a person checking an answer reads beside the value. No clause, value, order or confidence changed.
+
 ## [pack-mri-v1.6.0] - 2026-12-06
 
 The MRI pack 1.6.0: an original image that an export wrote again as `ORIGINAL\SECONDARY` is counted as the acquisition or scanner-derived image it is, and marked so that a question can find it or leave it out; where its session also holds the image the scanner wrote PRIMARY, it is a copy and is not counted twice. It works with the engines 1.5.3 did (`engine: ">=1.0.0-beta.26, <2.0.0"`).

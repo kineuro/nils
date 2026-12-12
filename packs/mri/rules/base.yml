@@ -554,6 +554,7 @@ rules:
       - {flag: 'has_fa', tier: exclusive}
       - {flag: 'has_trace', tier: exclusive}
     set: {base: 'DWI', base_basis: physics, contrast_mix: null}
+    why: 'a diffusion sequence, token, positive b value or output''s name, or an ADC, FA or trace token, marks a diffusion image: base DWI'
 
   'flag:pwi':
     clauses:
@@ -565,12 +566,14 @@ rules:
       - {flag: 'has_tmax', tier: exclusive}
       - {flag: 'has_ttp', tier: exclusive}
     set: {base: 'PWI', base_basis: physics, contrast_mix: null}
+    why: 'a perfusion or ASL token, an ASL sequence, or a CBF, CBV, MTT, Tmax or TTP token marks a perfusion image or map: base PWI'
 
   'flag:swi':
     clauses:
       - {flag: 'is_swi', tier: exclusive}
       - {flag: 'has_swi', tier: exclusive}
     set: {base: 'SWI', base_basis: physics, contrast_mix: null}
+    why: 'an SWI sequence name or an SWI token in the image type marks the susceptibility-weighted image: base SWI'
 
   # MRI pack 0.25.0 (the protocol sweep): from the MT token on a gradient
   # echo only; a spin echo with an MT pulse keeps its own weighting
@@ -579,16 +582,19 @@ rules:
     clauses:
       - {flag: 'mt_token_on_gre', tier: exclusive}
     set: {base: 'MTw', base_basis: physics, contrast_mix: null}
+    why: 'a magnetization transfer option in the header, on a gradient echo or on a non-EPI image whose name states no weighting, makes it MT-weighted'
 
   'flag:synthetic_t1':
     clauses:
       - {flag: 'has_t1_synthetic', tier: exclusive}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
+    why: 'the image type marks a synthetic T1 image: a T1-weighted contrast computed from the quantitative maps'
 
   'flag:synthetic_t2':
     clauses:
       - {flag: 'has_t2_synthetic', tier: exclusive}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null}
+    why: 'the image type marks a synthetic T2 image or T2 FLAIR: a T2-weighted contrast computed from the quantitative maps'
 
   # MRI pack 0.24.0: a synthetic T1-weighted FLAIR is T1w (flags.yml,
   # section 22), before the FLAIR rule below.
@@ -596,26 +602,31 @@ rules:
     clauses:
       - {flag: 't1_flair_synthetic', tier: exclusive}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
+    why: 'the image type or name marks a synthetic T1 FLAIR: a T1-weighted FLAIR computed from the quantitative maps'
 
   'flag:synthetic_flair':
     clauses:
       - {flag: 'has_flair_synthetic', tier: exclusive}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null}
+    why: 'the image type marks a synthetic FLAIR that is no T1 FLAIR: a T2-weighted FLAIR computed from the quantitative maps'
 
   'flag:synthetic_pd':
     clauses:
       - {flag: 'has_pd_synthetic', tier: exclusive}
     set: {base: 'PDw', base_basis: physics, contrast_mix: null}
+    why: 'the image type marks a synthetic PD image: a proton-density-weighted contrast computed from the quantitative maps'
 
   'flag:synthetic_dir':
     clauses:
       - {when: {all: [is_dir, is_synthetic]}, cite: 'is_dir and is_synthetic', source: flags, tier: exclusive}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null}
+    why: 'the header marks a double inversion recovery as synthetic: computed from the quantitative maps, and T2-weighted'
 
   'flag:synthetic_psir':
     clauses:
       - {when: {all: [has_psir, is_synthetic]}, cite: 'has_psir and is_synthetic', source: flags, tier: exclusive}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
+    why: 'the header marks a phase-sensitive inversion recovery as synthetic: computed from the quantitative maps, and T1-weighted'
 
   # MRI pack 0.25.0 (round 5, case 6): a quantitative T1 or R1 map is a
   # quantity, not a weighting (BIDS T1map, DICOM QUANTITY): no base. A
@@ -626,6 +637,7 @@ rules:
     clauses:
       - {flag: quantitative_t1_map, tier: exclusive}
     set: {base: null, base_basis: null, contrast_mix: null}
+    why: 'a T1 or R1 map by its image type is a fitted quantity, not a weighting, so it has no base'
 
   # MRI pack 0.25.0 (Nima, 2026-10-03, after round 5): a quantitative T2 or
   # R2 map has no base either, consistent with the T1 map above.
@@ -634,6 +646,7 @@ rules:
       - {flag: has_t2_map, tier: exclusive}
       - {flag: has_r2, tier: exclusive}
     set: {base: null, base_basis: null, contrast_mix: null}
+    why: 'a T2 or R2 map by its image type is a fitted quantity, not a weighting, so it has no base'
 
   # Pack 0.9.0: an inversion the construct did not name still has no base
   # [B1, P9]
@@ -649,6 +662,7 @@ rules:
       - {flag: has_uniform, tier: exclusive}
       - {flag: is_uniform_denoised, tier: exclusive}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
+    why: 'a uniform image by its image type (UNIFORM, UNI) or its denoised copy is the T1-weighted image an MP2RAGE combines from its two inversions'
 
   # Tier 3. FLAIR can be T1 or T2 weighted; the text decides, then the echo time.
   # MRI pack 0.16.0: never on a dual-echo spin echo that only its name calls
@@ -750,23 +764,27 @@ rules:
     clauses:
       - {when: {all: [{any: [is_flair, {text: search_text, substring: flair}]}, {not: flair_named_dual_echo}, {text: technique_text, substring: t1}]}, cite: t1, source: text, tier: keywords}
     set: {base: 'T1w', base_basis: name, contrast_mix: null}
+    why: 'a FLAIR by its header or name whose name also says T1 is a T1-weighted FLAIR: the name decides before the echo time'
 
   'flair:t2_text':
     clauses:
       - {when: {all: [{any: [is_flair, {text: search_text, substring: flair}]}, {not: flair_named_dual_echo}, {text: technique_text, substring: t2}]}, cite: t2, source: text, tier: keywords}
     set: {base: 'T2w', base_basis: name, contrast_mix: null}
+    why: 'a FLAIR by its header or name whose name also says T2 is a T2-weighted FLAIR: the name decides before the echo time'
 
   'flair:short_te':
     clauses:
       - {when: {all: [{any: [is_flair, {text: search_text, substring: flair}]}, {not: flair_named_dual_echo}, {field: echo_time, gt: 0}, {field: echo_time, lt: 40}]}, cite: 'a measured echo time under 40 ms', source: physics, tier: physics}
     set: {base: 'T1w', base_basis: 'name+physics', contrast_mix: null}
     confidence: 0.85
+    why: 'a FLAIR by its header or name, named neither T1 nor T2, at TE under 40 ms: the short echo makes it a T1-weighted FLAIR'
 
   'flair:long_te':
     clauses:
       - {when: {all: [{any: [is_flair, {text: search_text, substring: flair}]}, {not: flair_named_dual_echo}, {field: echo_time, ge: 40}]}, cite: 'echo time 40 ms or more', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: 'name+physics', contrast_mix: null}
     confidence: 0.85
+    why: 'a FLAIR by its header or name, named neither T1 nor T2, at TE 40 ms or more: the long echo makes it T2-weighted'
 
   'flair:default':
     clauses:
@@ -781,12 +799,14 @@ rules:
       - {when: {all: [{text: search_text, any_substring: ['pd', 'proton density', 'proton-density']}, {text: search_text, any_substring: ['t2']}, {field: echo_time, gt: 0}, {field: echo_time, lt: 40}]}, cite: 'PD echo', source: physics, tier: physics}
     set: {base: 'PDw', base_basis: 'name+physics', contrast_mix: null}
     confidence: 0.85
+    why: 'a series named for both PD and T2, a dual echo, at an echo time under 40 ms is its proton-density-weighted echo'
 
   'dual_echo:t2':
     clauses:
       - {when: {all: [{text: search_text, any_substring: ['pd', 'proton density', 'proton-density']}, {text: search_text, any_substring: ['t2']}, {field: echo_time, ge: 40}]}, cite: 'T2 echo', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: 'name+physics', contrast_mix: null}
     confidence: 0.85
+    why: 'a series named for both PD and T2, a dual echo, at an echo time of 40 ms or more is its T2-weighted echo'
 
   # Pack 0.9.0, Nima's ruling (2026-09-27): a dual-echo spin echo is base by
   # the echo on screen, whatever its words say. The digest splits it into one
@@ -799,12 +819,14 @@ rules:
       - {when: {all: [is_multi_echo, has_se, {not: has_epi}, {field: stacks_in_series, eq: 2}, {field: repetition_time, ge: 2000}, {field: echo_time, gt: 0}, {field: echo_time, lt: 40}]}, cite: 'the short echo of a dual-echo spin echo', source: physics, tier: physics}
     set: {base: 'PDw', base_basis: physics, contrast_mix: null}
     confidence: 0.8
+    why: 'the short echo (TE under 40 ms) of a dual-echo spin echo split into two stacks, at TR 2,000 ms or more, is proton-density weighted'
 
   'dual_echo:long_echo':
     clauses:
       - {when: {all: [is_multi_echo, has_se, {not: has_epi}, {field: stacks_in_series, eq: 2}, {field: repetition_time, ge: 2000}, {field: echo_time, ge: 40}]}, cite: 'the long echo of a dual-echo spin echo', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null}
     confidence: 0.8
+    why: 'the long echo (TE 40 ms or more) of a dual-echo spin echo split into two stacks, at TR 2,000 ms or more, is T2-weighted'
 
   # Tier 5. Keywords, in the axis's own priority order.
   # MRI pack 0.18.0: MR cholangiopancreatography is heavily T2-weighted,
@@ -830,11 +852,13 @@ rules:
     clauses:
       - {keywords: ['dwi', 'diffusion', 'dti', 'diff ', 'hardi'], tier: keywords}
     set: {base: 'DWI', base_basis: name, contrast_mix: null}
+    why: 'the series is named for diffusion (DWI, DTI, diffusion, HARDI), and its name states the contrast it was made for'
 
   'keywords:PWI':
     clauses:
       - {keywords: ['pwi', 'perfusion', 'dsc', 'dce', 'perf '], tier: keywords}
     set: {base: 'PWI', base_basis: name, contrast_mix: null}
+    why: 'the series is named for perfusion (PWI, perfusion, DSC, DCE), and its name states the contrast it was made for'
 
   # MRI pack 0.25.0: never on a position display, which carries the name of
   # the series it plans (a `PosDisp: [n] sag SWI EPI` on a HASTE; the
@@ -843,21 +867,25 @@ rules:
     clauses:
       - {when: {all: [{text: search_text, any_substring: ['swi', 'swan', 'susceptibility weighted', 'venobold']}, {not: image_type.is_posdisp}]}, cite: 'a susceptibility name', source: name, tier: keywords}
     set: {base: 'SWI', base_basis: name, contrast_mix: null}
+    why: 'the series is named for susceptibility weighting (SWI, SWAN, VenoBOLD) and carries no POSDISP token: its name states the contrast it was made for'
 
   'keywords:T1rho':
     clauses:
       - {keywords: ['t1rho', 't1 rho', 't1ρ', 'spin lock', 'spinlock'], tier: keywords}
     set: {base: 'T1rho', base_basis: name, contrast_mix: null}
+    why: 'the series is named for T1rho (T1 rho, spin lock), and its name states the contrast it was made for'
 
   'keywords:T2rho':
     clauses:
       - {keywords: ['t2rho', 't2 rho', 't2ρ'], tier: keywords}
     set: {base: 'T2rho', base_basis: name, contrast_mix: null}
+    why: 'the series is named for T2rho (T2 rho), and its name states the contrast it was made for'
 
   'keywords:T2starw':
     clauses:
       - {keywords: ['t2*', 't2star', 't2 star', 't2*w', 't2*-w'], tier: keywords}
     set: {base: 'T2starw', base_basis: name, contrast_mix: null}
+    why: 'the series is named for T2* weighting (T2*, T2 star, T2*w), and its name states the contrast it was made for'
 
   # MRI pack 0.11.0: a gradient echo named T2 is T2*-weighted [P8, MQ8]:
   # `t2_fl2d_tra_hemo`, a FLASH of TE 26 ms, was T2w by its word on the
@@ -890,16 +918,19 @@ rules:
     clauses:
       - {keywords: ['t2w', 't2 w', 't2-w', 't2 weighted', 't2-weighted', 't2'], tier: keywords}
     set: {base: 'T2w', base_basis: name, contrast_mix: null}
+    why: 'the series is named for T2 weighting (T2, T2w, T2-weighted), and its name states the contrast it was made for'
 
   'keywords:PDw':
     clauses:
       - {keywords: ['pdw', 'pd w', 'pd-w', 'pd weighted', 'proton density', 'proton-density', 'qmap pd', 'pd map'], tier: keywords}
     set: {base: 'PDw', base_basis: name, contrast_mix: null}
+    why: 'the series is named for proton density (PD, PDw, proton density, PD map), and its name states the contrast it was made for'
 
   'keywords:T1w':
     clauses:
       - {keywords: ['t1w', 't1 w', 't1-w', 't1 weighted', 't1-weighted', 't1'], tier: keywords}
     set: {base: 'T1w', base_basis: name, contrast_mix: null}
+    why: 'the series is named for T1 weighting (T1, T1w, T1-weighted), and its name states the contrast it was made for'
 
   # MRI pack 0.14.0: the same words, as `mtw_named` reads them, and not
   # where they switch it off (`MT=OFF`; dev-2: a 3D SPGR was MTw).
@@ -907,6 +938,7 @@ rules:
     clauses:
       - {flag: mtw_named, tier: keywords}
     set: {base: 'MTw', base_basis: name, contrast_mix: null}
+    why: 'the name says magnetization transfer weighting (MTw, magnetization transfer) and does not switch it off: it states the contrast the series was made for'
 
   # The fingerprint's 2026-10-03 fields: round 4's R9, Acquisition Contrast
   # (0008,9209) read as a name where no word states a weighting, before the
@@ -994,24 +1026,28 @@ rules:
       - {when: {all: [has_ir, {field: inversion_time, ge: 300}, {field: inversion_time, le: 1500}]}, cite: 'inversion time between 300 and 1500 ms', source: physics, tier: physics}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'an inversion recovery at an inversion time of 300 to 1,500 ms, the range of inversion-prepared T1 imaging, is read as T1-weighted'
 
   'physics:se_t1w':
     clauses:
       - {when: {all: [has_se, {not: has_epi}, {field: repetition_time, gt: 0}, {field: repetition_time, lt: 1000}, {field: echo_time, gt: 0}, {field: echo_time, lt: 30}]}, cite: 'a short repetition and echo time', source: physics, tier: physics}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'a spin echo, not EPI, at a short repetition time (under 1,000 ms) and a short echo time (under 30 ms) is T1-weighted'
 
   'physics:se_t2w':
     clauses:
       - {when: {all: [has_se, {not: has_epi}, {field: repetition_time, gt: 2000}, {field: echo_time, gt: 50}]}, cite: 'a long repetition and echo time', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'a spin echo, not EPI, at a long repetition time (over 2,000 ms) and a long echo time (over 50 ms) is T2-weighted'
 
   'physics:se_pdw':
     clauses:
       - {when: {all: [has_se, {not: has_epi}, {field: repetition_time, gt: 2000}, {field: echo_time, gt: 0}, {field: echo_time, lt: 30}]}, cite: 'a long repetition and a short echo time', source: physics, tier: physics}
     set: {base: 'PDw', base_basis: physics, contrast_mix: null}
     confidence: 0.65
+    why: 'a spin echo, not EPI, at a long repetition time (over 2,000 ms) and a short echo time (under 30 ms) is proton-density weighted'
 
   # MRI pack 0.15.0: a gradient echo at a long repetition time, a low flip
   # and an echo time of 12 ms or more is T2*-weighted: the long TR and the
@@ -1029,6 +1065,7 @@ rules:
       - {when: {all: [has_se, {not: has_epi}, {field: echo_time, ge: 80}]}, cite: 'an echo time of 80 ms or more', source: physics, tier: physics}
     set: {base: 'T2w', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'a spin echo, not EPI, at an echo time of 80 ms or more is T2-weighted at any repetition time (a fast-recovery one states a short TR)'
 
   # MRI pack 0.24.0: the gradient-echo windows below are never read on a
   # stack the pack reads as a spin echo (`has_se`), which a Philips survey
@@ -1042,6 +1079,7 @@ rules:
       - {when: {all: [has_gre, {not: has_se}, {not: has_epi}, {not: has_ir}, {field: repetition_time, ge: 200}, {field: flip_angle, gt: 0}, {field: flip_angle, le: 30}, {field: echo_time, ge: 12}]}, cite: 'a flip of 30 degrees or less at a repetition time of 200 ms or more, and an echo time of 12 ms or more', source: physics, tier: physics}
     set: {base: 'T2starw', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'a gradient echo with TR 200 ms or more, flip 30 degrees or less and TE 12 ms or more is T2*-weighted: T2* decay sets its contrast'
 
   # MRI pack 0.14.0: a spoiled gradient echo flipped 10 degrees or less at a
   # repetition time of 20 ms or more is well under the Ernst angle of brain
@@ -1055,18 +1093,21 @@ rules:
       - {when: {all: [has_gre, {not: has_se}, {not: has_epi}, {not: has_ir}, {field: flip_angle, gt: 0}, {field: flip_angle, le: 10}, {field: repetition_time, ge: 20}, {field: echo_time, gt: 0}, {field: echo_time, lt: 10}]}, cite: 'a flip of 10 degrees or less at a repetition time of 20 ms or more', source: physics, tier: physics}
     set: {base: 'PDw', base_basis: physics, contrast_mix: null}
     confidence: 0.65
+    why: 'a gradient echo flipped 10 degrees or less at TR 20 ms or more and TE under 10 ms is well under the Ernst angle: proton-density weighted'
 
   'physics:gre_t1w':
     clauses:
       - {when: {all: [has_gre, {not: has_se}, {not: has_epi}, {field: echo_time, gt: 0}, {field: echo_time, lt: 10}]}, cite: 'a very short echo time', source: physics, tier: physics}
     set: {base: 'T1w', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'a gradient echo, not a spin echo or EPI, at an echo time under 10 ms carries little T2* weighting and is read as T1-weighted'
 
   'physics:gre_t2starw':
     clauses:
       - {when: {all: [has_gre, {not: has_se}, {not: has_epi}, {field: echo_time, gt: 15}]}, cite: 'a long echo time on a gradient echo', source: physics, tier: physics}
     set: {base: 'T2starw', base_basis: physics, contrast_mix: null}
     confidence: 0.7
+    why: 'a gradient echo, not a spin echo or EPI, at an echo time over 15 ms lets T2* decay set its contrast: T2*-weighted'
 
   # MRI pack 1.4.1: an EPI field map reference that no rule above gave a
   # base has none. It is a few volumes of EPI with the phase encoding

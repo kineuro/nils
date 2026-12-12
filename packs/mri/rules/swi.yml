@@ -197,6 +197,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.9
+    why: 'a maximum intensity projection of a susceptibility scan, by its header or name: a MIP, base SWI, and ProjectionDerived when written SECONDARY'
 
   # The normalizer expands pha and phs to phase, so a GE PHS output lands
   # here. A QSM token beats a bare P token: DERIVED\PRIMARY\QSM\P is a map.
@@ -223,6 +224,7 @@ rules:
       technique: {from: swi_component_technique}
       directory_type: anat
     confidence: 0.9
+    why: 'an image of a susceptibility scan whose header or name says phase is its phase as acquired, with no base'
 
   # MRI pack 0.12.0: the real part of the complex signal, which Philips
   # writes beside the magnitude and the phase of its SWIp (`R_FFE`): an
@@ -249,6 +251,7 @@ rules:
       technique: {from: swi_component_technique}
       directory_type: misc
     confidence: 0.85
+    why: 'the real or imaginary part of a gradient echo without inversion or PSIR is a raw part of the complex signal, not a weighted image: misc, no base'
 
   real:
     clauses:
@@ -268,6 +271,7 @@ rules:
       technique: {from: swi_component_technique}
       directory_type: anat
     confidence: 0.85
+    why: 'the real part of a susceptibility scan, by its image type, carries the scan''s gradient-echo T2* weighting: base T2*w'
 
   # MRI pack 0.24.0 (the final certificate's A10): a view Philips made of
   # its SWIp on the console, `PROJECTION IMAGE\SW_M` (`VSWIp`, or `SWI` at
@@ -291,6 +295,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.85
+    why: 'a view Philips made of its SWIp (a projection typed SW_M, naming no minimum or maximum) is a reformat of the SWI image: MPR, base SWI'
 
   swi:
     clauses:
@@ -315,6 +320,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.9
+    why: 'an SWI token in the image type, or a GE or Siemens output named SWI or SMWI: the processed susceptibility-weighted image, base SWI'
 
   # MRI pack 0.14.0: a projection the route did not find named MIP or
   # minIP is the minimum projection, the one an SWI is projected for
@@ -337,6 +343,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.8
+    why: 'a projection of a susceptibility scan not named MIP or minIP is its minimum projection, the one an SWI is projected for: base SWI'
 
   # MRI pack 0.25.0 (Nima, 2026-10-03): an R2* map is a quantitative map, a
   # rate in 1/s, with no base, as a T1, T2 or R2 map (round 5); it keeps
@@ -361,6 +368,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.9
+    why: 'an R2* token or name on a susceptibility scan is its R2* map, a relaxation rate fitted over the echoes, with no base'
 
   # MRI pack 0.21.0 (dev-6's A1, ruling N7): an echo the scanner acquired
   # carries no Magnitude construct, which only a route that knows the phase
@@ -382,6 +390,7 @@ rules:
       technique: {from: swi_component_technique}
       directory_type: anat
     confidence: 0.85
+    why: 'an echo of a susceptibility scan written ORIGINAL, with no SWI token, as the scanner acquired it: a gradient echo, base T2*w'
 
   magnitude:
     clauses:
@@ -408,6 +417,7 @@ rules:
       technique: {from: swi_component_technique}
       directory_type: anat
     confidence: 0.85
+    why: 'an image of a susceptibility scan whose image type or name says magnitude is its magnitude as acquired, a long-echo gradient echo: base T2*w'
 
   # MRI pack 0.14.0: a GE SWI image the scanner acquired, written ORIGINAL
   # and named without the prefix GE puts on what it computed (`SWI:`,
@@ -431,6 +441,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.8
+    why: 'a GE susceptibility image written ORIGINAL and named without the prefix GE puts on its computed outputs is the acquired magnitude: base T2*w'
 
   # Multi-echo source data from a QSM acquisition: an acquisition-style name
   # rather than a short output label, and no QSM token.
@@ -460,6 +471,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.8
+    why: 'an echo named for a multi-echo QSM protocol (QSM, psd and an echo count such as 8te) with no QSM token: acquired, base T2*w, not the map'
 
   qsm:
     clauses:
@@ -477,6 +489,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.95
+    why: 'a QSM or SUSCEPTIBILITY token in the image type, or QSM in its name: the quantitative susceptibility map, base SWI'
 
   # A plane the console resliced from the acquisition, whose image type says
   # MPR and names none of the outputs above. It is a reformat as every other
@@ -500,6 +513,7 @@ rules:
       technique: {from: swi_technique}
       directory_type: anat
     confidence: 0.9
+    why: 'a plane resliced from a susceptibility scan, marked so by its image type or name, is a reformat like any MPR: base SWI'
 
   fallback:
     clauses:
