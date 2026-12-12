@@ -560,3 +560,48 @@ fn a_pack_of_an_earlier_contract_loads_and_a_later_one_is_refused() {
         "{e}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// MRI pack 1.6.1: a value an axis file tries says why, as a longhand rule
+// does, so the value a table decided shows its sentence on the verify
+// screen; a physics window's sentence is read the same way.
+
+#[test]
+fn an_axis_value_says_why_and_a_value_without_one_has_none() {
+    let d = axis_pack();
+    let kind = std::fs::read_to_string(d.path().join("axes/kind.yml")).unwrap();
+    let with_a = kind
+        .replace(
+            "  a:\n    detection:",
+            "  a:\n    why: '  the agent is named in the contrast field '\n    detection:",
+        )
+        .replace("why: a long echo}", "why: ' a long echo '}");
+    d.file("axes/kind.yml", &with_a);
+    let why = |pack: &nils_pack::Pack, rule: &str| {
+        let set = pack.rule_sets.iter().find(|s| s.name == "kind").unwrap();
+        set.rules.iter().find(|r| r.id == rule).unwrap().why.clone()
+    };
+    let pack = nils_pack::load(d.path(), None).unwrap();
+    assert_eq!(
+        why(&pack, "a").as_deref(),
+        Some("the agent is named in the contrast field"),
+        "the value's sentence, trimmed"
+    );
+    assert_eq!(why(&pack, "b"), None, "a value that says nothing has none");
+    assert_eq!(why(&pack, "physics:w").as_deref(), Some("a long echo"));
+
+    d.file(
+        "axes/kind.yml",
+        &with_a.replace(
+            "  b:\n    label: bee",
+            "  b:\n    why: '  '\n    label: bee",
+        ),
+    );
+    let pack = nils_pack::load(d.path(), None).unwrap();
+    assert_eq!(why(&pack, "b"), None, "a blank sentence is none");
+    assert_eq!(
+        kind_of(&pack, "beta").stored("kind"),
+        "bee",
+        "and decides as before"
+    );
+}

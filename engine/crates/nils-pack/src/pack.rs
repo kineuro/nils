@@ -2306,6 +2306,20 @@ struct AxisFile {
     set: RuleSet,
 }
 
+/// The sentence of a rule an axis file writes compactly: the `why` of the
+/// value's entry, or of a physics window, which a person reads beside the
+/// value it decided. Trimmed; a blank one is none.
+fn axis_why(m: &serde_json::Map<String, Value>, at: &str) -> R<Option<String>> {
+    match m.get("why") {
+        Some(w) => {
+            let w = yaml::text(w, &format!("{at}.why"))?;
+            let w = w.trim();
+            Ok((!w.is_empty()).then(|| w.to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
 /// An axis file is a rule set written compactly: one rule per value, in
 /// `order`, with up to three clauses in v0's order. Writing four hundred
 /// keyword rules longhand would be worse than v0, which is why the dense form
@@ -2772,7 +2786,7 @@ fn load_axis(
                 }],
             }],
             confidence: stated,
-            why: None,
+            why: f.blame(axis_why(v, &at))?,
         });
     }
 
@@ -2805,7 +2819,7 @@ fn load_axis(
                 Some(c) => Some(f.blame(yaml::number(c, &at))?),
                 None => None,
             };
-            let why = rm.get("why").map(|w| yaml::text(w, &at)).transpose()?;
+            let why = f.blame(axis_why(rm, &at))?;
             // The window as written, for the packs door: the flags and the
             // physics stay the pack's, and a person reads what they are.
             values[value].detection.physics.push(crate::rules::Window {
