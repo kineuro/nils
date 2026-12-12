@@ -9,6 +9,14 @@ All notable changes to NILS v1 are recorded here. The format follows [Keep a Cha
 - The reason on the verify screen: a verify item's Why door (`GET /api/campaigns/{id}/items/{item}/why`) answers `reasons`, per asked axis one reason for the value shown, or one per side where A and B disagree, each `{value, facts, words, rule, means, means_whole, said}`: the header facts the deciding rule read, the words it matched in the file's text (detail quasi and above), the rule's own sentence where the pack that judged the stack is the one served, the value's meaning in the pack (first sentence and whole), and the own words of the person who decided or of the side's source. A planted value's reason has the same parts, made from the planted axis's facts and words and the sentence of the first rule that sets the planted value (the planted axis's own rules first), and no sentence that names the replaced value is shown. No reason names a rule, a rule set or who decided; an item read blind shows none, and a campaign that shows the pictures alone shows no header fact, no word of the file and no one's own words.
 - A rater's reasons: the answer and amend doors take `reasons`, `{axis: text}`, kept with the answer and the time they were kept (`reasons_at`, shown on the answers door and `mine`); `POST /api/campaigns/{id}/answers/{answer}/reasons` attaches them once to one's own answer without changing its value (audited as `campaign.reasons`); an imported suggestion row may carry `reasons`. On an audit's settle, the side a rater gave shows the reasons that rater kept, found through the draw. Schema 122 adds `reasons` and `reasons_at` to campaign answers and `reasons` to campaign suggestions.
 
+## [pack-mri-v1.6.1] - 2026-12-12
+
+The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same engines as 1.6.0 (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently. The verify screen shows a rule's sentence only for a stack the served pack judged, so stacks are sorted again after the update to show the sentences.
+
+### Added
+
+- A `why:` on each of the 137 rules that had none, so every rule of the pack says in one plain sentence what it looks for and why that gives its value: the sentence a person checking an answer reads beside the value. No clause, value, order or confidence changed.
+
 ## [1.0.0-beta.30] - 2026-12-10
 
 The thirtieth engine beta: proposals by run and by dataset, a person's own line for one run, and main scans picked again after a re-sort.
@@ -49,14 +57,6 @@ After the update, add this release's body-part and System 1 pipelines that a sit
 
 - The body-part package is 0.6.1 and the System 1 package 0.1.1, so their images are new versions to a site that installed the earlier builds. Every descriptor of the body-part package names the package's version as its tool version, and a test holds it to that.
 - A release builds a model image only under a version no earlier release shipped another image as: where a package's files changed since the release that last shipped its image and its version did not, the release stops and says which version to raise (`scripts/release-image-reuse.sh`). Every pull request runs the same check (`scripts/check-image-versions.sh`), and a check that each package states one version in its `pyproject.toml`, its `__version__` and its descriptors (`scripts/release-descriptors.py versions`).
-
-## [pack-mri-v1.6.1] - 2026-12-12
-
-The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same engines as 1.6.0 (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently. The verify screen shows a rule's sentence only for a stack the served pack judged, so stacks are sorted again after the update to show the sentences.
-
-### Added
-
-- A `why:` on each of the 137 rules that had none, so every rule of the pack says in one plain sentence what it looks for and why that gives its value: the sentence a person checking an answer reads beside the value. No clause, value, order or confidence changed.
 
 ## [pack-mri-v1.6.0] - 2026-12-06
 
