@@ -187,7 +187,7 @@ values:
     detection:
       exclusive: is_dwi
   DWI-STEAM:
-    why: 'a name such as STEAM, unless a diffusion word claims it first, and never on a gradient-echo planning scan: a stimulated-echo diffusion'
+    why: 'a name such as STEAM, unless a diffusion header or word claims it first, and never on a gradient-echo planning scan: a stimulated-echo diffusion'
     label: DWISTEAM
     family: MIXED
     requires: {not: gre_scout_readout}
@@ -342,7 +342,7 @@ values:
     detection:
       exclusive: mech_grase
   SE-EPI:
-    why: 'a spin-echo echo-planar readout by its header (Siemens epse or epir, Philips SEEPI, an echo-planar readout stating a spin echo and not named T2*), where no diffusion, DSC, labelling or functional kind claims it first'
+    why: 'a spin-echo echo-planar readout by its header (Siemens epse or epir, Philips SEEPI, an echo-planar readout stating a spin echo and not named T2*) or a name such as spin echo EPI, where no diffusion, DSC, labelling or functional kind claims it first'
     label: SEEPI
     family: MIXED
     keywords:
@@ -372,7 +372,7 @@ values:
     detection:
       exclusive: is_mrf
   MDME:
-    why: 'an MDME sequence name, a GE or Philips acquisition named for MAGiC or SyntAc (a spin echo, neither echo-planar nor gradient echo), or a name such as MDME or MAGiC: the multi-echo spin echo of synthetic MRI'
+    why: 'an MDME sequence name, a GE or Philips acquisition named for MAGiC, QMap or SyntAc (acquired, neither echo-planar nor gradient echo), or a name such as MDME or MAGiC: the multi-echo spin echo of synthetic MRI'
     terms: ['QRAPMASTER', 'MAGiC', 'SyMRI acquisition', 'SyntAc']  # SyntAc: Philips [P23, MQ19]
     description: 'The multi-dynamic multi-echo spin echo of synthetic MRI (QRAPMASTER; GE MAGiC, Philips SyntAc, also on Siemens). Its acquired images are working scans; the maps and synthetic contrasts made from them carry provenance SyMRI.'
     family: SE
@@ -449,7 +449,7 @@ values:
     detection:
       exclusive: is_haste
   IR-TSE:
-    why: 'an inversion-prepared turbo spin echo by its header, a fluid-attenuated spin echo stating no train, or a name such as TIRM or IRFSE, unless 3D or single-shot; never a Siemens plain spin echo, a gradient-echo readout the header gives, an uninverted FLAIR-named dual echo, nor a STIR-named Siemens spin echo with a fat-saturation option and no inversion'
+    why: 'an inversion-prepared turbo spin echo by its header, a fluid-attenuated spin echo, whether or not its header gives a train, or a name such as TIRM or IRFSE, unless 3D or single-shot; never a Siemens plain spin echo, a gradient-echo readout the header gives, an uninverted FLAIR-named dual echo, nor a STIR-named Siemens spin echo with a fat-saturation option and no inversion'
     # GE's name is FastIR [V1, V2, M1, IM4]; FSE-IR is IMAIOS' alone, and
     # TIR also names a true (phase-sensitive) IR in V1 and V2
     terms: ['TIRM', 'FSE-IR', 'IR TSE', 'TSE-IR', 'turbo inversion recovery', 'TIR', 'FastIR', 'Fast IR', 'FIR']
@@ -509,7 +509,7 @@ values:
   # `hyperecho` is a refocusing flip angle scheme, not driven equilibrium
   # [MQ14, V1], and is gone.
   VFA-TSE:
-    why: 'a 90-degree flip-back (driven equilibrium) turbo spin echo by Siemens'' RESTORE sequence, GE''s fast-recovery option or a name such as RESTORE, DRIVE or FRFSE; never a GE series whose scan options lack fast recovery, nor a Siemens plain spin echo'
+    why: 'a 90-degree flip-back (driven equilibrium) turbo spin echo by Siemens'' RESTORE sequence, GE''s fast-recovery option or a name such as RESTORE, DRIVE or FRFSE; never a GE series whose scan options lack fast recovery, a Siemens plain spin echo or a gradient-echo readout the header gives'
     terms: ['RESTORE', 'FRFSE', 'DRIVE', 'T2 Plus', 'driven equilibrium', 'fast recovery FSE', 'DE-FSE', 'DE-FIR', 'Driven Equilibrium FSE']
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: DETSE
@@ -598,7 +598,7 @@ values:
   # with the inversion prepulse, so IR-TFE is added and 3D TFE kept [S8,
   # IM4]; 3D Fast FE and 3DFFE-IR are Canon's, 3D-GEIR Hitachi's [V1, V2].
   MPRAGE:
-    why: 'an inversion-prepared 3D gradient echo by its header (on Siemens also one repeated every 1 to 3.5 s at a low flip angle) or by a name such as MPRAGE, BRAVO or 3D TFE; never a Philips SmartExam survey, nor a 3D TFE or turbo FLASH stating no preparation'
+    why: 'an inversion-prepared 3D gradient echo by its header (on Siemens also one repeated every 1 to 3.5 s at a low flip angle) or by a name such as MPRAGE, BRAVO or 3D TFE; never a Philips SmartExam survey, a Philips 3D TFE whose prepulse is no inversion, nor an acquired Siemens turbo FLASH stating no preparation'
     terms: ['MPRAGE', 'MP-RAGE', 'MP RAGE', 'BRAVO', 'FSPGR BRAVO', 'IR-FSPGR', '3D IR-FSPGR', '3D TFE', '3D T1 TFE', 'T1 TFE 3D', 'IR-TFE', '3D IR-TFE', 'tfl3d', '3D MPRAGE', 'magnetization prepared rapid gradient echo', '3D Fast FE', '3DFFE-IR', '3D-GEIR']
     description: '3D inversion-prepared rapid gradient echo (T1-weighted)'
     family: GRE
@@ -639,7 +639,7 @@ values:
   # `VASCTOF_GEMS` had no value of their own. A TOF given contrast stays TOF
   # by its words.
   CE-MRA:
-    why: 'a name such as CE-MRA, or a 3D gradient echo with no time-of-flight, inflow, phase-contrast, labelling or dynamic sign that is named for a contrast or time-resolved angiography (TRICKS, TWIST, bolus chase, angio with contrast), states GE''s TOF_GEMS option where no time-of-flight reading holds, or is a contrast Siemens fast 3D FLASH'
+    why: 'a name such as CE-MRA, or a 3D gradient echo with no time-of-flight, inflow, phase-contrast, labelling or dynamic sign that is named for a contrast or time-resolved angiography (TRICKS, TWIST, bolus chase, angio with contrast), states GE''s VASCTOF_GEMS option where no time-of-flight reading holds, or is a contrast Siemens fast 3D FLASH'
     label: CEMRA
     terms: ['contrast-enhanced MRA', 'CE-MRA', 'CEMRA', 'time-resolved MRA', 'TRICKS', 'TWIST', '4D-TRAK', 'bolus chase', 'Fluoro Triggered MRA']
     description: 'contrast-enhanced MR angiography: a T1-weighted 3D spoiled gradient echo timed to the arterial bolus, single phase or time resolved'

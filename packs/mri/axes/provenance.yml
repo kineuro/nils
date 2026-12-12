@@ -150,7 +150,7 @@ values:
   # An ASL series' CBF map is ASLRecon (Nima's ruling, 2026-09-28), so the
   # DSC and DCE maps are this value's and an ASL's are not.
   PerfusionRecon:
-    why: 'a map of blood volume, blood flow, transit time, time to peak or leakage by its image type, or a name such as cerebral blood volume or mean transit time, never an arterial spin labelling one: computed from a dynamic contrast run'
+    why: 'a map of blood volume, blood flow, transit time, time to peak or leakage by its image type, or a name such as cerebral blood volume or mean transit time, never one whose header states arterial spin labelling: computed from a dynamic contrast run'
     terms: ['perfusion reconstruction', 'perfusion maps']
     description: 'Made from a DSC or DCE perfusion run by the scanner or console: CBV, CBF, MTT, TTP, Tmax and the other maps, filed scanner_derived. Not the run itself or its motion-corrected copy, which are RawRecon; an ASL map is ASLRecon.'
     requires: {not: is_asl}

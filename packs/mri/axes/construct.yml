@@ -77,7 +77,7 @@ values:
   # MRI pack 0.16.0: nor a Siemens acquired diffusion image, whose protocol
   # is named for the ADC map it also makes (flags.yml, dev-4 H4).
   ADC:
-    why: 'an ADC image type, GE''s Diffusion Coefficient or isoADC label, or a name such as ADC or apparent diffusion coefficient makes an ADC map; never an exponential ADC, GE''s Average DC, or an acquired diffusion image whose word ADC is its protocol''s'
+    why: 'an ADC image type, a GE series named Diffusion Coefficient or labelled isoADC, or a name such as ADC or apparent diffusion coefficient makes an ADC map; never an exponential ADC, GE''s Average DC, an acquired Siemens diffusion image whose image type does not say ADC, or another acquired diffusion image whose word ADC is its protocol''s alone; a gradient-echo planning scan''s name does not count'
     terms: ['apparent diffusion coefficient', 'ADC map']
     # MRI pack 0.18.0: nor any acquired diffusion image whose protocol, not
     # its own name, says ADC (sealed-1 A11).
@@ -123,7 +123,7 @@ values:
   # MRI pack 0.11.0: not on a map, whose protocol name may still say
   # `3scan_trace` (Siemens `ep2d_diff_3scan_trace_ADC` was ADC and Trace).
   Trace:
-    why: 'a TRACEW image type, a vendor''s isotropic mark or a name such as trace makes the trace-weighted diffusion image; never one typed as a diffusion map, nor an acquired b=0 image named for the trace'
+    why: 'a TRACEW image type, a vendor''s isotropic mark or a name such as trace makes the trace-weighted diffusion image; never one typed as a diffusion map, an acquired b=0 image named for the trace, nor a GE output whose label names another image (such as T2w(b=0) or isoADC); a gradient-echo planning scan''s name does not count'
     terms: ['trace weighted', 'TRACEW', 'isotropic DWI', 'combined b', 'DIFFUSION_ISO']
     description: 'The trace-weighted (isotropic) diffusion image the scanner computes over the directions, read clinically as the DWI (Siemens TRACEW, Philips and GE isotropic). A Siemens trace series often holds its b0 images in the same stack, whose b value then reads 0.'
     # MRI pack 0.24.0: nor a b=0 image named for the trace its series makes
@@ -284,7 +284,7 @@ values:
     detection:
       exclusive: has_fat
   InPhase:
-    why: 'an in-phase token in the image type (IN_PHASE, or IP outside GE''s MIN IP), a name such as InPhase, or a Siemens gradient echo with no part token named for in-phase and opposed-phase echoes (in-opp, opposed) at its field''s in-phase echo time: the in-phase echo'
+    why: 'an in-phase token in the image type (IN_PHASE, or IP outside GE''s MIN IP), a name such as InPhase, or a Siemens gradient echo with no part token named for a Dixon or for in-phase and opposed-phase echoes (dixon, in-opp, opposed) at its field''s in-phase echo time: the in-phase echo'
     terms: ['in phase', 'in-phase', 'IP']
     description: 'The in-phase echo of a Dixon or dual-echo gradient echo, where water and fat signal add: a magnitude image, not a phase image.'
     keywords:
@@ -297,7 +297,7 @@ values:
       exclusive: has_in_phase
       combination: [siemens_in_phase_echo]
   OutPhase:
-    why: 'an opposed-phase token in the image type (OUT_PHASE, OP, OPP_PHASE), a name such as OutPhase, or a Siemens gradient echo with no part token named for in-phase and opposed-phase echoes (in-opp, opposed) at its field''s opposed-phase echo time: the opposed-phase echo'
+    why: 'an opposed-phase token in the image type (OUT_PHASE, OP, OPP_PHASE), a name such as OutPhase, or a Siemens gradient echo with no part token named for a Dixon or for in-phase and opposed-phase echoes (dixon, in-opp, opposed) at its field''s opposed-phase echo time: the opposed-phase echo'
     terms: ['opposed phase', 'out of phase', 'out-phase', 'OP']
     description: 'The opposed-phase echo of a Dixon or dual-echo gradient echo, where water and fat signal cancel: a magnitude image, not a phase image.'
     keywords:
@@ -506,7 +506,7 @@ values:
   # the rules would have made MIP and MPR). And the plane of a Philips
   # reformat (flags.yml, `is_projection_plane`).
   MPR:
-    why: 'a reformat by its image type (MPR, REFORMATTED, a 3D-card range, a workstation''s thick-slab average) or name (multiplanar reformat, or MPR or another plane than its protocol''s on a derived image); never a maximum, minimum or standard deviation projection, nor a position display'
+    why: 'a reformat by its image type (MPR, REFORMATTED, a curved reformat, a 3D-card range, a workstation''s thick-slab average, a Philips projection image that no projection token or name marks) or name (multiplanar reformat or reformatted, or MPR or another plane than its protocol''s on a derived image), or a Philips maximum projection over more than 3 slices thinner than 10 mm; never any other maximum, minimum or standard deviation projection, a position display, nor a GE workstation diffusion map'
     terms: ['multiplanar reformat', 'MPR', 'reformat']
     description: 'A plane resliced from a volume (multiplanar reformat) by the console or a workstation: another orientation of an image the visit already holds. Disposition reformat; left out unless the words ask for reformats.'
     # MRI pack 0.18.0: nor a standard deviation projection.
@@ -539,7 +539,7 @@ values:
       exclusive: is_sbref_numbered
       combination: [diffusion_sbref]
   FieldmapRef:
-    why: 'an acquired echo-planar run of a few volumes, neither diffusion, labelling, DSC, susceptibility nor single-band reference, named for distortion correction (pepolar, topup, reverse, AP, PA), or a b=0 run named for its phase-encoding direction: the reference a distortion correction pairs with a run'
+    why: 'an acquired echo-planar run of a few volumes, neither diffusion, labelling, DSC, susceptibility nor single-band reference, run by GE''s pepolar sequence or named for distortion correction (pepolar, topup, reverse, AP, PA), or a b=0 run named for its phase-encoding direction: the reference a distortion correction pairs with a run'
     terms: ['reverse phase-encoding EPI', 'blip-up blip-down', 'pepolar', 'TOPUP reference', 'EPI field map']
     description: 'an EPI of a few volumes with the phase encoding reversed, for distortion correction (BIDS fmap epi)'
     requires: is_epi_fieldmap_ref
@@ -559,7 +559,7 @@ values:
   # A reversed-phase EPI reference is FieldmapRef, not a B0 map, whatever it
   # is named (MRI pack 0.11.0).
   B0map:
-    why: 'a B0 or field map in the image type, or a name such as B0 map or field map, makes a B0 field map; never an echo-planar distortion reference, nor a field map''s magnitude-component echo'
+    why: 'a B0 or field map in the image type, or a name such as B0 map or field map, makes a B0 field map; never an echo-planar distortion reference, nor an acquired echo whose image type says magnitude and not phase'
     terms: ['B0 map', 'field map', 'fieldmap']
     description: 'A B0 field map, or the phase difference of a dual-echo gradient echo that measures it, for distortion correction. Its magnitude echoes are images and carry no B0map.'
     # MRI pack 0.18.0: nor the magnitude echo of a field map (sealed-1 A11).
@@ -629,7 +629,7 @@ values:
   # the words say velocity on a phase contrast; a phase image that says
   # nothing more stays Phase.
   Velocity:
-    why: 'a phase-contrast image typed VELOCITY or named for velocity or VENC, or a Siemens velocity-encoded FLASH''s phase-difference image; never a magnitude image, nor a GE Inhance velocity series'
+    why: 'a phase-contrast image typed VELOCITY or named for velocity or VENC, or a Siemens velocity-encoded FLASH''s phase-difference image; never a magnitude image, nor a GE Inhance velocity series; a gradient-echo planning scan''s name does not count'
     terms: ['velocity', 'velocity image', 'velocity map', 'flow velocity', 'VENC image']
     # MRI pack 1.2.2: never from the words of a gradient-echo scout, whose
     # name is the series it plans (flags.yml, section 29); the header still decides.

@@ -38,7 +38,7 @@ order:
 
 values:
   FLAIR:
-    why: 'a FLAIR sequence, option, synthetic type or name, or a spin echo inverted to null CSF (about 1,400 to 2,600 ms); never an inversion far from that null, a real-part inversion recovery, a prepared or turbo gradient echo by name or inversion alone, or an uninverted dual echo or sub-second TR named FLAIR'
+    why: 'a FLAIR sequence, option, synthetic type or name, or a spin echo inverted to null CSF (about 1,400 to 2,600 ms); never an inversion far from that null, a real-part inversion recovery, a prepared or turbo gradient echo by name or inversion alone, an uninverted dual echo or sub-second TR named FLAIR, an arterial spin labelling, or a gradient-echo planning scan by its name alone'
     terms: ['fluid attenuated inversion recovery', 'dark fluid', 'darkfluid', 'T2 FLAIR', 'T1 FLAIR', 'FastFLAIR']  # GE [V1, V2]
     group: IR_CONTRAST
     priority: 1
@@ -80,7 +80,7 @@ values:
   # stays a keyword: a TIRM that says nothing of dark fluid is the short-TI
   # one, and one that does is a FLAIR, which wins the group.
   STIR:
-    why: 'a name such as STIR, short tau or TIRM, a synthetic STIR image type, or an inversion under 300 ms on a spin echo, unless also read as fluid-attenuated; never where the technique is MDME, nor a real-part inversion recovery or a Siemens spin echo named STIR with a fat-saturation option and no inversion'
+    why: 'a name such as STIR, short tau or TIRM, a synthetic STIR image type, or an inversion under 300 ms on a spin echo, unless also read as fluid-attenuated; never where the technique is MDME, nor a real-part inversion recovery or a Siemens spin echo named STIR with a fat-saturation option and no inversion; a gradient-echo planning scan''s name does not count'
     terms: ['short tau inversion recovery', 'short TI inversion recovery', 'FastSTIR']
     group: IR_CONTRAST
     priority: 2
