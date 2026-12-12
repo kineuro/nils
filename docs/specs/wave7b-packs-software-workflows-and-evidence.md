@@ -613,7 +613,9 @@ meaning alone. On an A/B item each side has its own reason: the side the stack
 holds carries its decision's, and the other the words its source gave beside
 its meaning (an imported row's reasons, or on an audit's settle the reasons the
 rater kept with their answer, found through the draw); a side with no words
-shows its meaning alone. No reason names a rule or a rule set, and an item read
+shows its meaning alone. On a campaign made to show the pictures alone, a
+reason shows no header fact, no word of the file's text and no one's own words,
+which may quote the file. No reason names a rule or a rule set, and an item read
 blind (in `measure`, `train` or `audit`) shows no reason before its answer
 (record 55, D6).
 
@@ -635,8 +637,9 @@ exist, not where.
 
 A planted value carries a reason made as a true one is, with the same parts in
 the same order: the facts and words of the decision the stack holds on the
-planted axis, the sentence of the first rule in the pack's order that sets the
-planted value (none where no rule with a sentence does), the planted value's
+planted axis, the sentence of the first rule that sets the planted value, the
+planted axis's own rules first and then the others in the pack's order (none
+where no rule with a sentence does), the planted value's
 meaning, and no one's words. A sentence on the item that names the value it
 replaced is not shown, on any axis, so the reason never gives the true value
 away.

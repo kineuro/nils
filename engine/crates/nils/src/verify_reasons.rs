@@ -8,9 +8,9 @@
 //! never sends, and it never names a rule or a rule set.
 //!
 //! A planted value carries a reason of the same form: the axis's own facts
-//! and words, the `why` of the first rule in the pack's order that sets the
-//! planted value on the axis, and the planted value's meaning, so that only
-//! its argument fails. On an A/B axis each side carries its own: the value
+//! and words, the `why` of the first rule that sets the planted value on the
+//! axis (the axis's own rule set first, then the others in the pack's
+//! order), and the planted value's meaning, so that only its argument fails. On an A/B axis each side carries its own: the value
 //! the stack holds the reason of its decision, another the words of the
 //! rater or the source that gave it, and every one its meaning.
 
@@ -39,8 +39,9 @@ pub(crate) struct Item<'a> {
     /// A caller at detail quasi or above, who is shown the words a clause
     /// matched and anyone's own words, as on the evidence line.
     pub quasi: bool,
-    /// A campaign made to show the pictures alone: no header fact and no
-    /// word of the file's text is shown.
+    /// A campaign made to show the pictures alone: no header fact, no word
+    /// of the file's text and no one's own words (which may quote the file)
+    /// are shown.
     pub file_hidden: bool,
     /// The proposal shown, a planted value in it.
     pub shown: Option<&'a str>,
@@ -363,7 +364,9 @@ fn decisions(
         };
         let set_by = &e["set_by"];
         let said = match set_by["decision"].as_i64() {
-            Some(id) if it.quasi && set_by["kind"] == "person" => typed_why(store, id)?,
+            Some(id) if it.quasi && !it.file_hidden && set_by["kind"] == "person" => {
+                typed_why(store, id)?
+            }
             _ => None,
         };
         out.insert(
@@ -442,7 +445,7 @@ fn own_words(
     values: &[String],
     raters: &mut Option<Vec<(Joint, Answer)>>,
 ) -> Result<Option<String>, Reply> {
-    if !it.quasi {
+    if !it.quasi || it.file_hidden {
         return Ok(None);
     }
     if let Some(t) = side
@@ -616,9 +619,11 @@ fn why_of(pack: &Pack, set: &str, rule: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The `why` of the first rule, in the order the pack runs its rule sets
-/// and their rules, that sets any of the values on the axis and has one:
-/// what a planted value is argued by.
+/// The `why` of the first rule that sets any of the values on the axis and
+/// has one, the axis's own rule set first, where a decision on the axis is
+/// most often made, then the others in the order the pack runs them: what
+/// a planted value is argued by. A route's sentence (an SWI route's, say)
+/// argues a planted value only where the axis's own rules have none.
 fn why_setting(pack: &Pack, axis: &str, values: &[String]) -> Option<String> {
     let a = pack.axes.iter().position(|x| x.name == axis)?;
     let wanted: Vec<usize> = values
@@ -628,30 +633,42 @@ fn why_setting(pack: &Pack, axis: &str, values: &[String]) -> Option<String> {
     if wanted.is_empty() {
         return None;
     }
-    for set in &pack.rule_sets {
+    let own = pack.rule_sets.iter().filter(|s| s.name == axis);
+    let others = pack.rule_sets.iter().filter(|s| s.name != axis);
+    for set in own.chain(others) {
         for rule in &set.rules {
             let Some(why) = rule.why.as_deref().map(str::trim).filter(|w| !w.is_empty()) else {
                 continue;
             };
-            let sets = rule
-                .sets
-                .iter()
-                .filter(|s| s.axis == a)
-                .flat_map(|s| &s.values)
-                .any(|v| match v.value {
-                    Which::Fixed(i) => wanted.contains(&i),
-                    Which::Derived(d) => set
-                        .derives
-                        .get(d)
-                        .is_some_and(|x| x.cases.iter().any(|c| wanted.contains(&c.value))),
-                    Which::Nothing => false,
-                });
-            if sets {
+            if sets_any(set, rule, a, &wanted) {
                 return Some(why.to_string());
             }
         }
     }
     None
+}
+
+/// Whether a rule of a set can set any of the wanted values (by position)
+/// on the axis (by position), as a fixed value or through one of the set's
+/// derivations.
+fn sets_any(
+    set: &nils_pack::rules::RuleSet,
+    rule: &nils_pack::rules::Rule,
+    axis: usize,
+    wanted: &[usize],
+) -> bool {
+    rule.sets
+        .iter()
+        .filter(|s| s.axis == axis)
+        .flat_map(|s| &s.values)
+        .any(|v| match v.value {
+            Which::Fixed(i) => wanted.contains(&i),
+            Which::Derived(d) => set
+                .derives
+                .get(d)
+                .is_some_and(|x| x.cases.iter().any(|c| wanted.contains(&c.value))),
+            Which::Nothing => false,
+        })
 }
 
 /// What the values mean, from the served pack (`nils_pack::legal::meaning`:
@@ -872,5 +889,37 @@ mod tests {
                 "said"
             ]
         );
+    }
+
+    #[test]
+    fn a_planted_value_is_argued_by_its_own_axis_s_rules_first() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packs/mri");
+        let pack = nils_pack::load(&dir, None).expect("the MRI pack loads");
+        let mut checked = 0;
+        for (a, axis) in pack.axes.iter().enumerate() {
+            let Some(own) = pack.rule_sets.iter().find(|s| s.name == axis.name) else {
+                continue;
+            };
+            for (i, v) in axis.values.iter().enumerate() {
+                let first_own = own.rules.iter().find_map(|r| {
+                    r.why
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|w| !w.is_empty() && sets_any(own, r, a, &[i]))
+                        .map(str::to_string)
+                });
+                if let Some(want) = first_own {
+                    assert_eq!(
+                        why_setting(&pack, &axis.name, std::slice::from_ref(&v.id)),
+                        Some(want),
+                        "{}: {}",
+                        axis.name,
+                        v.id
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "some value is argued by its axis's own rules");
     }
 }
