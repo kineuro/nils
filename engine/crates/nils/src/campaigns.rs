@@ -1674,6 +1674,22 @@ pub(crate) fn route(
                 doc["item"] = json!(item);
                 doc["suggested"] = s;
                 doc["suggested_by"] = json!(suggested.as_ref().map(|(_, by)| by));
+                // record 48, after the first real read: the file's text and
+                // physics, read once, sent below as `texts` and `physics`;
+                // none on a campaign made to show the pictures alone. A
+                // verify reason's words are spelled from this same text.
+                let file = if c.hide_header {
+                    None
+                } else {
+                    Some(
+                        crate::file_header::texts_and_physics(
+                            registry.store(),
+                            stack,
+                            !plain(caller),
+                        )
+                        .map_err(|e| Reply::error(500, e.to_string()))?,
+                    )
+                };
                 // record 58 P1 (spec §12.2): where two sources disagree on
                 // an item of a verify campaign, both, unlabelled
                 if verifying {
@@ -1702,6 +1718,12 @@ pub(crate) fn route(
                                 file_hidden: c.hide_header,
                                 shown: suggested.as_ref().map(|(v, _)| v.as_str()),
                                 sides: sides.as_ref(),
+                                texts: file.as_ref().map(|(texts, _)| texts),
+                                maker: file
+                                    .as_ref()
+                                    .and_then(|(_, physics)| physics.get("manufacturer"))
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default(),
                             },
                         )?
                     };
@@ -1766,18 +1788,13 @@ pub(crate) fn route(
                 // the pictures alone hides the file's text as well, and has
                 // no header door
                 doc["hide_header"] = json!(c.hide_header);
-                if c.hide_header {
-                    hide_header(&mut doc);
-                } else {
-                    with_file(
-                        registry.store(),
-                        stack,
-                        !plain(caller),
-                        pack.as_deref(),
-                        &mut doc,
-                    )?;
-                    doc["header_door"] =
-                        json!(format!("/api/campaigns/{}/items/{item}/header", c.id));
+                match file {
+                    None => hide_header(&mut doc),
+                    Some(file) => {
+                        put_file(registry.store(), stack, pack.as_deref(), file, &mut doc)?;
+                        doc["header_door"] =
+                            json!(format!("/api/campaigns/{}/items/{item}/header", c.id));
+                    }
                 }
                 doc["worth"] = if blind || verifying {
                     Value::Null
@@ -4270,8 +4287,21 @@ fn with_file(
     pack: Option<&nils_pack::Pack>,
     doc: &mut Value,
 ) -> Result<(), Reply> {
-    let (texts, physics) = crate::file_header::texts_and_physics(store, stack, quasi)
+    let file = crate::file_header::texts_and_physics(store, stack, quasi)
         .map_err(|e| Reply::error(500, e.to_string()))?;
+    put_file(store, stack, pack, file, doc)
+}
+
+/// [`with_file`], with the text and physics already read: a campaign item's
+/// reading reads them once, and a verify reason's words are spelled from
+/// the same text the reading sends.
+fn put_file(
+    store: &mut Store,
+    stack: i64,
+    pack: Option<&nils_pack::Pack>,
+    (texts, physics): crate::file_header::TextsAndPhysics,
+    doc: &mut Value,
+) -> Result<(), Reply> {
     doc["texts"] = Value::Object(texts);
     doc["physics"] = Value::Object(physics);
     let (private, withheld) = crate::file_header::private_shown(store, stack, pack)

@@ -606,6 +606,14 @@ as the value (amended 2026-12-12). A reason has the same parts everywhere: the
 header facts the deciding rule read, the words it matched in the file's text
 (at detail quasi or above), the rule's own sentence (its `why`), and what the
 value means in the pack: its first sentence, and the whole where it is longer.
+A word is written as the file's own text writes it where the text the item
+sends holds it, else as the pack folds it: a series named `Demo T2 TSE` shows
+`T2`, never the pack's `t2w`, so the screen can mark the word where it stands.
+Its writing is the shortest run of one to three of the text's tokens, as
+written with the separators between them, that the pack's fold of the series'
+names turns into the word, and a word written two ways gives both, in the
+order they appear. Only the text the item sends is read, so a word shows
+nothing the reader's detail withholds.
 The rule's sentence is shown only where the pack that judged the stack is the
 pack served now. A value a person decided carries the person's own words where
 they gave them, never who they are, and a value the pack gave by default its

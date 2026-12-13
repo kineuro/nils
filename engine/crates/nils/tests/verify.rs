@@ -850,6 +850,33 @@ fn names_word(text: &str, word: &str) -> bool {
     })
 }
 
+/// The MRI pack, as the server serves it.
+fn mri() -> nils_pack::Pack {
+    nils_pack::load(&packs().join("mri"), None).expect("the MRI pack loads")
+}
+
+/// Words a clause matched as an item's reading writes them: each as the
+/// text the reading sends (`texts`) writes it, by the pack's folds and for
+/// the maker its physics name (`nils_pack::words::as_written`), each once.
+fn as_written(pack: &nils_pack::Pack, matched: &[String], why: &Value) -> Vec<String> {
+    let texts: Vec<(&str, &str)> = why["texts"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| v.as_str().map(|t| (k.as_str(), t)))
+        .collect();
+    let maker = why["physics"]["manufacturer"].as_str().unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for m in matched {
+        for w in nils_pack::words::as_written(pack, m, &texts, maker) {
+            if !out.iter().any(|o| nils_pack::words::same_writing(o, &w)) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
 /// Run the command line on a registry, as the curator.
 fn cli(home: &TempDir, args: &[&str]) -> String {
     let out = nils()
@@ -1058,6 +1085,7 @@ fn a_verify_item_gives_the_reason_for_every_value_it_shows() {
 
     // ------------------------ a verify campaign planting none: each value
     // shown is the stack's own, with its decision's reason
+    let pack = mri();
     let clean = make(
         "clean",
         json!({"purpose": "verify", "planted": {"share": 0.0, "seed": "none"},
@@ -1082,7 +1110,8 @@ fn a_verify_item_gives_the_reason_for_every_value_it_shows() {
             assert!(r["means"].as_str().is_some_and(|m| !m.is_empty()), "{r}");
             let (fields, words) = &decided[&(stack, axis.to_string())];
             assert_eq!(fact_keys(r), *fields, "{r}");
-            assert_eq!(r["words"], json!(words), "{r}");
+            // the words the clause matched, as this response's text writes them
+            assert_eq!(r["words"], json!(as_written(&pack, words, &why)), "{r}");
             for f in r["facts"].as_array().unwrap() {
                 assert_eq!(keys(f), ["key", "name", "value"], "{f}");
                 assert!(f["value"].is_string(), "{f}");
@@ -1488,6 +1517,129 @@ fn a_verify_item_gives_the_reason_for_every_value_it_shows() {
         let text = why["reasons"].to_string();
         assert!(!text.contains("clean") && !text.contains(&anna_p), "{text}");
     }
+}
+
+/// Record 58 P1, amended 2026-12-12: a reason's words as the file's own
+/// text writes them. A series description that writes the weighting word
+/// `T2`, which the pack folds to `t2w`, shows `T2` on the value the stack
+/// holds, and a value planted on the axis shows exactly the same words;
+/// detail plain shows no word.
+#[test]
+fn a_reason_s_words_are_written_as_the_file_writes_them() {
+    const WRITES_T2: &str = "Demo T2 TSE cor";
+    let (home, _src) = registry_of(&[
+        ("P1", "1.2.3.A", WRITES_T2, TSE),
+        ("P2", "1.2.3.B", "Demo T1 MPRAGE sag", MPRAGE),
+    ]);
+    let server = Server::start(&home);
+    let cleo = token(
+        "cleo",
+        "Cleo Curator",
+        &[
+            "query:work",
+            "data:see",
+            "review:work",
+            "campaigns:work",
+            "places:work",
+        ],
+        "quasi",
+    );
+    let anna = token(
+        "anna",
+        "Anna Rater",
+        &["campaigns:see", "campaigns:work"],
+        "quasi",
+    );
+    let pia = token(
+        "pia",
+        "Pia Plain",
+        &["campaigns:see", "campaigns:work"],
+        "plain",
+    );
+    let principal = |t: &str| {
+        server.ok("GET", "/api/capabilities", None, t)["principal"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let raters = [principal(&anna), principal(&pia)];
+    server.ok(
+        "PUT",
+        "/api/ask/selections/every-stack",
+        Some(every_stack()),
+        &cleo,
+    );
+    let make = |name: &str, question: Value, planted: Value| {
+        let body = json!({
+            "name": name, "question": question, "suggest": "rules",
+            "source": {"selection": "every-stack@1"}, "raters": raters,
+            "purpose": "verify", "planted": planted,
+        });
+        server.ok("POST", "/api/campaigns", Some(body), &cleo)
+    };
+    let why_of = |c: &Value, item: i64, t: &str| {
+        let id = c["id"].as_i64().unwrap();
+        server.ok(
+            "GET",
+            &format!("/api/campaigns/{id}/items/{item}/why"),
+            None,
+            t,
+        )
+    };
+
+    // ------------------------ planting none: the value the stack holds
+    // carries its words as the series description writes them
+    let clean = make(
+        "clean",
+        json!({"kind": "axes", "axes": ["base", "technique"]}),
+        json!({"share": 0.0, "seed": "none"}),
+    );
+    let mut held: BTreeMap<i64, Value> = BTreeMap::new();
+    let mut writes_t2 = None;
+    for (item, stack) in items_of(&clean) {
+        let why = why_of(&clean, item, &anna);
+        let r = &why["reasons"]["base"][0];
+        assert_eq!(keys(r), PARTS, "{r}");
+        if why["texts"]["series_description"] == WRITES_T2 {
+            assert_eq!(r["value"], "T2w", "{why}");
+            assert_eq!(r["words"], json!(["T2"]), "{r}");
+            writes_t2 = Some(stack);
+        }
+        // at detail plain no word
+        let plain = why_of(&clean, item, &pia);
+        for axis in ["base", "technique"] {
+            let p = &plain["reasons"][axis][0];
+            assert_eq!(keys(p), PARTS, "{p}");
+            assert_eq!(p["words"], json!([]), "{p}");
+        }
+        held.insert(stack, r.clone());
+    }
+    let writes_t2 = writes_t2.expect("the item whose description writes T2");
+
+    // ------------------------ every item planted on its base: a planted
+    // value carries exactly the words of the value the stack holds
+    let planted = make(
+        "planted",
+        json!({"kind": "axis", "axis": "base"}),
+        json!({"share": 1.0, "seed": "words"}),
+    );
+    let mut planted_on = BTreeSet::new();
+    for (item, stack) in items_of(&planted) {
+        let why = why_of(&planted, item, &anna);
+        let list = why["reasons"]["base"].as_array().unwrap();
+        assert_eq!(list.len(), 1, "{why}");
+        let (r, h) = (&list[0], &held[&stack]);
+        assert_eq!(keys(r), PARTS, "{r}");
+        assert_eq!(r["words"], h["words"], "{r} against {h}");
+        assert_eq!(r["facts"], h["facts"], "{r} against {h}");
+        if r["value"] != h["value"] {
+            planted_on.insert(stack);
+        }
+    }
+    assert!(
+        planted_on.contains(&writes_t2),
+        "the base of the item that writes T2 is planted: {planted_on:?}"
+    );
 }
 
 /// Record 58 P1, amended 2026-12-12 (spec §12.3): where no rule decided an

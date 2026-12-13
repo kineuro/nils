@@ -13,6 +13,7 @@ All notable changes to NILS v1 are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+- A verify reason's words are written as the file's own text writes them where the text the item's Why door sends (`texts`) holds them, else as the pack folds them: a series named `Demo T2 TSE` shows `T2`, not the pack's `t2w`, so the desk can mark the word where it stands. Each is the shortest run of one to three of the text's tokens that the pack's fold of the series' names turns into the word, every distinct writing in order, and a planted value carries exactly the words of the value the stack holds.
 - A verify campaign never plants a value on an axis whose value the pack's default gave on the item's stack: no rule's facts, words or sentence stand behind it for a plant to borrow, so the plant would show a value with no reason at all and give itself away. The plant goes to the next asked axis in the seed's order, and an item with no other axis to plant is not planted; a plant already fixed is kept. The axes are found by the same test that marks the default on the verify screen.
 
 ## [pack-mri-v1.6.1] - 2026-12-12
