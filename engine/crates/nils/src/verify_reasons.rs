@@ -528,7 +528,8 @@ fn decision_of(
 /// The words a deciding clause matched as the file's own text writes them
 /// (record 58 P1, amended 2026-12-12): each as every run of the text this
 /// response sends that the pack folds into it writes it
-/// ([`nils_pack::words::as_written`]), in order, each once; as the pack
+/// ([`nils_pack::words::as_written`]), in order, each once (in any case,
+/// [`nils_pack::words::same_writing`]); as the pack
 /// writes it where no run does, and every word so where the response sends
 /// no text of the file or no pack that judged the stack is served. The one
 /// place a reason's words are spelled, on the decision: the value the stack
@@ -545,7 +546,7 @@ fn as_written(words: Vec<String>, spelling: Spelling<'_>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for word in &words {
         for w in nils_pack::words::as_written(pack, word, &texts, spelling.maker) {
-            if !out.contains(&w) {
+            if !out.iter().any(|o| nils_pack::words::same_writing(o, &w)) {
                 out.push(w);
             }
         }

@@ -869,7 +869,7 @@ fn as_written(pack: &nils_pack::Pack, matched: &[String], why: &Value) -> Vec<St
     let mut out: Vec<String> = Vec::new();
     for m in matched {
         for w in nils_pack::words::as_written(pack, m, &texts, maker) {
-            if !out.contains(&w) {
+            if !out.iter().any(|o| nils_pack::words::same_writing(o, &w)) {
                 out.push(w);
             }
         }

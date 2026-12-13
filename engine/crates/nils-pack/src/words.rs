@@ -185,8 +185,9 @@ const RUN: usize = 3;
 /// A word the rules matched as the file's own text writes it (record 58 P1,
 /// amended 2026-12-12): each shortest run of one to three adjacent tokens
 /// of `texts`, as written with the separators between them, whose fold by
-/// the pack holds the word; every distinct one in the order it first
-/// appears, and the word as the pack writes it where no run holds it, so
+/// the pack holds the word; every distinct one ([`same_writing`]) in the
+/// order it first appears, and the word as the pack writes it where no run
+/// holds it, so
 /// no word is ever lost.
 ///
 /// - **A fold holds the word** as a keyword is held and as
@@ -260,7 +261,7 @@ pub fn as_written(
             })
         };
         for run in shortest_runs(text, yields) {
-            if !out.iter().any(|o| o == run) {
+            if !out.iter().any(|o| same_writing(o, run)) {
                 out.push(run.to_string());
             }
         }
@@ -269,6 +270,26 @@ pub fn as_written(
         out.push(word.to_string());
     }
     out
+}
+
+/// Whether two writings of a word read as one where the desk marks them: in
+/// any case, with white space and the [`SEPARATORS`] read as a space. `T2`
+/// in one field and `t2` in another are one writing, shown once as it first
+/// appears.
+pub fn same_writing(a: &str, b: &str) -> bool {
+    let key = |s: &str| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_whitespace() || SEPARATORS.contains(&c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect::<String>()
+            .to_lowercase()
+    };
+    key(a) == key(b)
 }
 
 /// Whether a folded text holds a word, as [`as_written`] says.
@@ -580,6 +601,15 @@ mod tests {
             ("sequence_name", "T2 demo"),
         ];
         assert_eq!(as_written(&pack, "t2w", &texts, "SIEMENS"), ["T2", "t2w"]);
+        // one writing in two cases, or with another separator, is shown once,
+        // as it first appears
+        let cases = [
+            ("series_description", "Demo T2 FLAIR cor"),
+            ("protocol_name", "demo_t2_flair"),
+        ];
+        assert_eq!(as_written(&pack, "t2w", &cases, "SIEMENS"), ["T2"]);
+        assert!(same_writing("T2-weighted", "t2_weighted"));
+        assert!(!same_writing("T2", "t2w"));
         // a field is named as the reader or the fingerprint names it
         assert_eq!(
             as_written(
