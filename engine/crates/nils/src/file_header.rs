@@ -329,7 +329,7 @@ fn typed(v: Value) -> Value {
 }
 
 /// Two maps of `{key: value}`: the text, then the physics.
-type TextsAndPhysics = (Map<String, Value>, Map<String, Value>);
+pub(crate) type TextsAndPhysics = (Map<String, Value>, Map<String, Value>);
 
 /// The header's text and physics of a stack, each as `{key: value}` with
 /// only what the file has, in the order a reader reads them. Below detail

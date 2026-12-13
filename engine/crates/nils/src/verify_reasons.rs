@@ -22,6 +22,13 @@
 //! there has no facts, words or sentence for a planted value to borrow, so
 //! it would show itself. One test, [`giver`], says what gave a value for
 //! both.
+//!
+//! A reason's words are written as the file's own text writes them, where
+//! the text the same response sends holds them, else as the pack folds
+//! them ([`as_written`]): the desk marks them in that text, where `T2` is
+//! never the pack's `t2w`. They are spelled once, on the decision, so a
+//! planted value and the side of an A/B axis the stack holds carry exactly
+//! the words of the value the stack holds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,7 +37,7 @@ use nils_pack::rules::Which;
 use nils_registry::campaign::{self, Answer, Campaign, Joint, Question};
 use nils_registry::schema::Type;
 use nils_registry::{Param, Store};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::campaigns::{Side, campaign_err};
 use crate::serve::Reply;
@@ -58,6 +65,23 @@ pub(crate) struct Item<'a> {
     pub shown: Option<&'a str>,
     /// A and B, where two sources disagree, in the order shown.
     pub sides: Option<&'a [Side; 2]>,
+    /// The file's text this same response sends (`texts`), none where it
+    /// sends none: all that a reason's words are spelled from, so they
+    /// show the caller no text the response withholds.
+    pub texts: Option<&'a Map<String, Value>>,
+    /// The maker the response's physics names: which of the file's fields
+    /// the pack folds for it.
+    pub maker: &'a str,
+}
+
+/// What a reason's words are spelled from ([`as_written`]): the pack whose
+/// folds matched them, and the file's text this response sends with its
+/// maker.
+#[derive(Clone, Copy, Default)]
+struct Spelling<'a> {
+    pack: Option<&'a Pack>,
+    texts: Option<&'a Map<String, Value>>,
+    maker: &'a str,
 }
 
 /// One reason as the door sends it. Every entry has these parts, in this
@@ -413,7 +437,9 @@ fn candidate(
 
 /// Each axis's decision on the stack, from its evidence line. A rule's
 /// sentence is taken only where the served pack is the one that judged the
-/// stack, whose sentences are then the ones that decided.
+/// stack, whose sentences are then the ones that decided. Its words are
+/// spelled by the served pack's folds where it is the pack that judged the
+/// stack, in any version: another pack's folds did not match them.
 fn decisions(store: &mut Store, it: &Item<'_>) -> Result<BTreeMap<String, Decision>, Reply> {
     let mut out = BTreeMap::new();
     let Some((doc, in_force)) = crate::reader::evidence(store, it.stack, it.pack, it.quasi)? else {
@@ -423,11 +449,24 @@ fn decisions(store: &mut Store, it: &Item<'_>) -> Result<BTreeMap<String, Decisi
         doc["pack"].as_str() == Some(p.name.as_str())
             && doc["version"].as_str() == Some(p.version.to_string().as_str())
     });
+    let spelling = Spelling {
+        pack: it
+            .pack
+            .filter(|p| doc["pack"].as_str() == Some(p.name.as_str())),
+        texts: it.texts,
+        maker: it.maker,
+    };
     for e in doc["axes"].as_array().into_iter().flatten() {
         let Some(axis) = e["axis"].as_str() else {
             continue;
         };
-        let mut decision = decision_of(e, &in_force, it.pack.filter(|_| judged), it.file_hidden);
+        let mut decision = decision_of(
+            e,
+            &in_force,
+            it.pack.filter(|_| judged),
+            it.file_hidden,
+            spelling,
+        );
         let set_by = &e["set_by"];
         decision.said = match set_by["decision"].as_i64() {
             Some(id) if it.quasi && !it.file_hidden && set_by["kind"] == "person" => {
@@ -443,14 +482,16 @@ fn decisions(store: &mut Store, it: &Item<'_>) -> Result<BTreeMap<String, Decisi
 /// One axis's decision from its entry on the evidence line, but for anyone's
 /// own words, which the registry holds: the values in force; where a rule
 /// gave them ([`giver`]), its facts and words (none on a campaign that hides
-/// the file) and its `why` from `judged`, the served pack where it is the
-/// one that judged the stack; where the pack's default gave them, the mark
-/// and nothing else.
+/// the file), the words as the file's text writes them ([`as_written`]),
+/// and its `why` from `judged`, the served pack where it is the one that
+/// judged the stack; where the pack's default gave them, the mark and
+/// nothing else.
 fn decision_of(
     e: &Value,
     in_force: &BTreeMap<String, bool>,
     judged: Option<&Pack>,
     file_hidden: bool,
+    spelling: Spelling<'_>,
 ) -> Decision {
     let d = &e["decided"];
     let gave = giver(e, in_force);
@@ -462,7 +503,7 @@ fn decision_of(
             .into_iter()
             .map(|f| json!({"key": f.key, "name": f.name, "value": f.value}))
             .collect();
-        (words, facts)
+        (as_written(words, spelling), facts)
     } else {
         (Vec::new(), Vec::new())
     };
@@ -482,6 +523,34 @@ fn decision_of(
         said: None,
         default: gave == Giver::PackDefault,
     }
+}
+
+/// The words a deciding clause matched as the file's own text writes them
+/// (record 58 P1, amended 2026-12-12): each as every run of the text this
+/// response sends that the pack folds into it writes it
+/// ([`nils_pack::words::as_written`]), in order, each once; as the pack
+/// writes it where no run does, and every word so where the response sends
+/// no text of the file or no pack that judged the stack is served. The one
+/// place a reason's words are spelled, on the decision: the value the stack
+/// holds, a planted value (which borrows them) and the side of an A/B axis
+/// the stack holds all carry the decision's, so they never differ.
+fn as_written(words: Vec<String>, spelling: Spelling<'_>) -> Vec<String> {
+    let (Some(pack), Some(texts)) = (spelling.pack, spelling.texts) else {
+        return words;
+    };
+    let texts: Vec<(&str, &str)> = texts
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|t| (k.as_str(), t)))
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for word in &words {
+        for w in nils_pack::words::as_written(pack, word, &texts, spelling.maker) {
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+    }
+    out
 }
 
 /// A person's own words on a decision: its `why` where the person gave it
@@ -1028,7 +1097,7 @@ mod tests {
         let pack = mri();
         let (e, in_force) = line("provenance", "RawRecon", by_the_default("provenance"), true);
         assert_eq!(giver(&e, &in_force), Giver::PackDefault);
-        let held = decision_of(&e, &in_force, Some(&pack), false);
+        let held = decision_of(&e, &in_force, Some(&pack), false, Spelling::default());
         assert!(held.default);
         let r = filled(
             Some(&pack),
@@ -1067,7 +1136,7 @@ mod tests {
             true,
         );
         assert_eq!(giver(&e, &in_force), Giver::Rule);
-        let held = decision_of(&e, &in_force, Some(&pack), false);
+        let held = decision_of(&e, &in_force, Some(&pack), false, Spelling::default());
         assert!(!held.default);
         let r = filled(Some(&pack), "base", json!("T2w"), &one("T2w"), &held, false);
         assert!(!r.default);
@@ -1084,7 +1153,7 @@ mod tests {
             false,
         );
         assert_eq!(giver(&e, &in_force), Giver::Neither);
-        let held = decision_of(&e, &in_force, Some(&pack), false);
+        let held = decision_of(&e, &in_force, Some(&pack), false, Spelling::default());
         assert!(!held.default);
         let r = filled(
             Some(&pack),
@@ -1104,7 +1173,7 @@ mod tests {
     fn a_planted_value_and_a_side_the_stack_does_not_hold_are_not_marked() {
         let pack = mri();
         let (e, in_force) = line("provenance", "RawRecon", by_the_default("provenance"), true);
-        let held = decision_of(&e, &in_force, Some(&pack), false);
+        let held = decision_of(&e, &in_force, Some(&pack), false, Spelling::default());
         assert!(held.default);
         let (raw, swi) = (one("RawRecon"), one("SWIRecon"));
         // a value planted, and any other value filled in
@@ -1140,6 +1209,71 @@ mod tests {
         );
         assert!(!other.default, "{}", other.as_json());
         assert_eq!(other.as_json()["default"], false);
+    }
+
+    /// The file's text as a response sends it in `texts`.
+    fn sent(pairs: &[(&str, &str)]) -> Map<String, Value> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), json!(v)))
+            .collect()
+    }
+
+    #[test]
+    fn a_planted_value_carries_the_held_value_s_words_as_the_file_writes_them() {
+        let pack = mri();
+        let (e, in_force) = line(
+            "base",
+            "T2w",
+            json!({"rule_set": "base", "rule": "keywords:T2w", "tier": "keywords",
+                   "source": "text", "header": {"echo_time": 100}, "matched": "t2w"}),
+            true,
+        );
+        let texts = sent(&[
+            ("series_description", "Demo T2 TSE cor"),
+            ("protocol_name", "demo_t2w_tse"),
+            ("image_type", "ORIGINAL\\PRIMARY\\T2"),
+        ]);
+        let spelling = Spelling {
+            pack: Some(&pack),
+            texts: Some(&texts),
+            maker: "SIEMENS",
+        };
+        let held = decision_of(&e, &in_force, Some(&pack), false, spelling);
+        assert_eq!(held.words, ["T2", "t2w"]);
+        let (t2, pd) = (one("T2w"), one("PDw"));
+        let shown = filled(Some(&pack), "base", json!("T2w"), &t2, &held, false);
+        let planted = filled(Some(&pack), "base", json!("PDw"), &pd, &held, true);
+        let side = candidate(Some(&pack), "base", json!("T2w"), &t2, &held, None);
+        assert_eq!(shown.words, ["T2", "t2w"]);
+        for r in [&planted, &side] {
+            assert_eq!(r.words, shown.words, "{}", r.as_json());
+            assert_eq!(r.facts, shown.facts, "{}", r.as_json());
+        }
+        assert_eq!(planted.as_json()["words"], json!(["T2", "t2w"]));
+        // no text sent, or no pack that judged the stack served: the words
+        // as the pack writes them, planted or not
+        for spelling in [
+            Spelling {
+                texts: None,
+                ..spelling
+            },
+            Spelling {
+                pack: None,
+                ..spelling
+            },
+            Spelling::default(),
+        ] {
+            let held = decision_of(&e, &in_force, Some(&pack), false, spelling);
+            assert_eq!(held.words, ["t2w"]);
+            let planted = filled(Some(&pack), "base", json!("PDw"), &pd, &held, true);
+            assert_eq!(planted.words, held.words);
+        }
+        // a campaign that shows the pictures alone: no word at all
+        let held = decision_of(&e, &in_force, Some(&pack), true, spelling);
+        assert!(held.words.is_empty());
+        let planted = filled(Some(&pack), "base", json!("PDw"), &pd, &held, true);
+        assert!(planted.words.is_empty());
     }
 
     #[test]
