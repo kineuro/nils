@@ -2,7 +2,13 @@
 
 All notable changes to NILS v1 are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta. The history of v0, the 0.x line, is in [kineuro/nils-legacy](https://github.com/kineuro/nils-legacy).
 
-## [Unreleased]
+## [1.0.0-beta.31] - 2026-12-13
+
+The thirty-first engine beta: the reason on the verify screen, and the MRI pack 1.6.1.
+
+A person verifying NILS's answers saw the values and the file's header but no reason for them, so checking a value meant recalling the whole pack. A verify item's Why door now sends, for each asked axis, the reason for the value shown: the header facts the deciding rule read, the words it matched as the file's own text writes them, the rule's sentence and what the value means, with the pack's default marked where no rule decided. A planted value carries a reason of the same form. Pack 1.6.1 gives every rule, and every value the axis tables try, a sentence, and decides no stack differently.
+
+The verify screen shows a rule's sentence only for a stack the served pack judged, so sort the stacks again after the update. Schema 122 adds a rater's reasons to campaign answers and suggestions.
 
 ### Added
 
@@ -13,12 +19,12 @@ All notable changes to NILS v1 are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
-- A verify reason's words are written as the file's own text writes them where the text the item's Why door sends (`texts`) holds them, else as the pack folds them: a series named `Demo T2 TSE` shows `T2`, not the pack's `t2w`, so the desk can mark the word where it stands. Each is the shortest run of one to three of the text's tokens that the pack's fold of the series' names turns into the word, every distinct writing in order, and a planted value carries exactly the words of the value the stack holds.
+- A verify reason's words are written as the file's own text writes them where the text the item's Why door sends (`texts`) holds them, else as the pack folds them: a series named `Demo T2 TSE` shows `T2`, not the pack's `t2w`, so the desk can mark the word where it stands. Each is the shortest run of one to three of the text's tokens that the pack's fold of the series' names turns into the word, each writing once in order (one that differs only in case or separator counts as the same), and a planted value carries exactly the words of the value the stack holds.
 - A verify campaign never plants a value on an axis whose value the pack's default gave on the item's stack: no rule's facts, words or sentence stand behind it for a plant to borrow, so the plant would show a value with no reason at all and give itself away. The plant goes to the next asked axis in the seed's order, and an item with no other axis to plant is not planted; a plant already fixed is kept. The axes are found by the same test that marks the default on the verify screen.
 
 ## [pack-mri-v1.6.1] - 2026-12-12
 
-The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same engines as 1.6.0 (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently. The verify screen shows a rule's sentence only for a stack the served pack judged, so stacks are sorted again after the update to show the sentences.
+The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same engines as 1.6.0 (`engine: ">=1.0.0-beta.26, <2.0.0"`), and no stack is decided differently. Engine 1.0.0-beta.31 and later show its sentences on the verify screen; older engines load it as they load 1.6.0. The verify screen shows a rule's sentence only for a stack the served pack judged, so stacks are sorted again after the update to show the sentences.
 
 ### Added
 
