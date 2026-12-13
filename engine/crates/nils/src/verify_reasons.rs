@@ -15,6 +15,15 @@
 //! no sentence, true or planted, so a sentence never tells a plant apart. On an A/B axis each side carries its own: the value
 //! the stack holds the reason of its decision, another the words of the
 //! rater or the source that gave it, and every one its meaning.
+//!
+//! Where no rule decided an axis and the pack's default gave the value the
+//! stack holds, that value's reason says so (`default`), and no other entry
+//! does. A plant never lands on such an axis ([`by_default`]): the decision
+//! there has no facts, words or sentence for a planted value to borrow, so
+//! it would show itself. One test, [`giver`], says what gave a value for
+//! both.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use nils_pack::Pack;
 use nils_pack::rules::Which;
@@ -61,6 +70,9 @@ struct Reason {
     means: String,
     means_whole: Option<String>,
     said: Option<String>,
+    /// Whether the pack's default gave the value: true only on the value
+    /// the stack holds, where no rule decided its axis.
+    default: bool,
 }
 
 impl Reason {
@@ -73,6 +85,7 @@ impl Reason {
             "means": self.means,
             "means_whole": self.means_whole,
             "said": self.said,
+            "default": self.default,
         })
     }
 }
@@ -95,6 +108,68 @@ struct Decision {
     /// The own words of the person who decided, at detail quasi or above;
     /// never who they are.
     said: Option<String>,
+    /// Whether the pack's default gave the values in force ([`giver`]).
+    default: bool,
+}
+
+/// What gave the value in force on one axis of a stack's evidence line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Giver {
+    /// A rule, whose facts, words and sentence argue for the value.
+    Rule,
+    /// The pack's default (`source = default`): no rule decided the axis.
+    PackDefault,
+    /// Neither: nothing is named as deciding, or what is named gave
+    /// another value than the one in force, as where a person decided
+    /// otherwise than the rules.
+    Neither,
+}
+
+/// What gave the value in force on an axis, from the axis's entry on the
+/// evidence line and, by axis, whether its deciding entry gave the value
+/// in force ([`crate::reader::evidence`]): the pack's default where that
+/// entry's source is the default's, else a rule. The one test of "the
+/// pack's default gave it" (record 58 P1, amended 2026-12-12): the mark on
+/// the verify screen ([`decision_of`]) and the axes a plant passes over
+/// ([`by_default`]) both read it, so they cannot disagree.
+fn giver(entry: &Value, in_force: &BTreeMap<String, bool>) -> Giver {
+    let d = &entry["decided"];
+    let gave_it = entry["axis"]
+        .as_str()
+        .and_then(|a| in_force.get(a))
+        .copied()
+        .unwrap_or(false);
+    if d.is_null() || !gave_it {
+        Giver::Neither
+    } else if d["source"] == "default" {
+        Giver::PackDefault
+    } else {
+        Giver::Rule
+    }
+}
+
+/// The axes of a stack whose value in force the pack's default gave
+/// ([`giver`]), which a plant of a verify item never lands on (spec
+/// §12.3): read from the stack's evidence line by the same test as the
+/// mark, so a plant is never chosen where the reason says the default gave
+/// the value. Neither the pack served nor the detail changes what is in
+/// force or what decided, so the line is read plain. No axis for a stack
+/// never classified.
+pub(crate) fn by_default(
+    store: &mut Store,
+    stack: i64,
+    pack: Option<&Pack>,
+) -> Result<BTreeSet<String>, Reply> {
+    let Some((doc, in_force)) = crate::reader::evidence(store, stack, pack, false)? else {
+        return Ok(BTreeSet::new());
+    };
+    Ok(doc["axes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| giver(e, &in_force) == Giver::PackDefault)
+        .filter_map(|e| e["axis"].as_str().map(str::to_string))
+        .collect())
 }
 
 /// The reasons of a verify item: per asked axis a list, one entry for the
@@ -125,7 +200,7 @@ pub(crate) fn of_item(store: &mut Store, it: &Item<'_>) -> Result<Value, Reply> 
                     let values = values_on(j, &axis);
                     let own = own_words(store, it, side, &axis, &values, &mut raters)?;
                     let value = value_of(it.question, &side.0, &axis, &values);
-                    entries.push(candidate(it, &axis, value, &values, decision, own));
+                    entries.push(candidate(it.pack, &axis, value, &values, decision, own));
                 }
                 entries
             }
@@ -138,7 +213,7 @@ pub(crate) fn of_item(store: &mut Store, it: &Item<'_>) -> Result<Value, Reply> 
                 let values = values_on(&joint(it.question, text), &axis);
                 let value = value_of(it.question, text, &axis, &values);
                 let plant = planted.as_deref() == Some(axis.as_str());
-                vec![filled(it, &axis, value, &values, decision, plant)]
+                vec![filled(it.pack, &axis, value, &values, decision, plant)]
             }
         };
         out.push((axis, entries));
@@ -246,31 +321,33 @@ fn names_any(text: &str, names: &[String]) -> bool {
 }
 
 /// The reason of the value filled in on an axis. The value the stack holds
-/// has its decision's reason; a planted one the decision's facts and words,
-/// a sentence where the decision has one (that of the deciding set's first
-/// rule that sets the planted value), its meaning and no one's words; any
-/// other only its meaning.
+/// has its decision's reason, marked where the pack's default gave it; a
+/// planted one the decision's facts and words, a sentence where the
+/// decision has one (that of the deciding set's first rule that sets the
+/// planted value), its meaning and no one's words; any other only its
+/// meaning. Only the value the stack holds, never a planted one, is marked.
 fn filled(
-    it: &Item<'_>,
+    pack: Option<&Pack>,
     axis: &str,
     value: Value,
     values: &[String],
     held: &Decision,
     plant: bool,
 ) -> Reason {
-    let (means, means_whole) = meaning(it.pack, axis, values);
+    let (means, means_whole) = meaning(pack, axis, values);
     if plant {
         return Reason {
             value,
             facts: held.facts.clone(),
             words: held.words.clone(),
-            rule: match (it.pack, held.rule_set.as_deref()) {
+            rule: match (pack, held.rule_set.as_deref()) {
                 (Some(p), Some(set)) => why_setting(p, set, axis, values),
                 _ => None,
             },
             means,
             means_whole,
             said: None,
+            default: false,
         };
     }
     if values == held.values {
@@ -282,6 +359,7 @@ fn filled(
             means,
             means_whole,
             said: held.said.clone(),
+            default: held.default,
         };
     }
     Reason {
@@ -292,21 +370,23 @@ fn filled(
         means,
         means_whole,
         said: None,
+        default: false,
     }
 }
 
 /// The reason of one side of an A/B axis: the value the stack holds has
-/// its decision's reason, any other the words of whoever gave it; each its
-/// meaning, and a side no one gave words for its meaning alone.
+/// its decision's reason, marked where the pack's default gave it, any
+/// other the words of whoever gave it and no mark; each its meaning, and a
+/// side no one gave words for its meaning alone.
 fn candidate(
-    it: &Item<'_>,
+    pack: Option<&Pack>,
     axis: &str,
     value: Value,
     values: &[String],
     held: &Decision,
     own: Option<String>,
 ) -> Reason {
-    let (means, means_whole) = meaning(it.pack, axis, values);
+    let (means, means_whole) = meaning(pack, axis, values);
     if values == held.values {
         return Reason {
             value,
@@ -316,6 +396,7 @@ fn candidate(
             means,
             means_whole,
             said: own.or_else(|| held.said.clone()),
+            default: held.default,
         };
     }
     Reason {
@@ -326,17 +407,15 @@ fn candidate(
         means,
         means_whole,
         said: own,
+        default: false,
     }
 }
 
 /// Each axis's decision on the stack, from its evidence line. A rule's
 /// sentence is taken only where the served pack is the one that judged the
 /// stack, whose sentences are then the ones that decided.
-fn decisions(
-    store: &mut Store,
-    it: &Item<'_>,
-) -> Result<std::collections::BTreeMap<String, Decision>, Reply> {
-    let mut out = std::collections::BTreeMap::new();
+fn decisions(store: &mut Store, it: &Item<'_>) -> Result<BTreeMap<String, Decision>, Reply> {
+    let mut out = BTreeMap::new();
     let Some((doc, in_force)) = crate::reader::evidence(store, it.stack, it.pack, it.quasi)? else {
         return Ok(out);
     };
@@ -348,48 +427,61 @@ fn decisions(
         let Some(axis) = e["axis"].as_str() else {
             continue;
         };
-        let d = &e["decided"];
-        // a rule gave the value in force; the pack's default is no rule
-        let by_rule = !d.is_null()
-            && in_force.get(axis).copied().unwrap_or(false)
-            && d["source"] != "default";
-        let (words, facts) = if by_rule && !it.file_hidden {
-            let (words, facts) = crate::ab::reason_parts(d);
-            let facts = facts
-                .into_iter()
-                .map(|f| json!({"key": f.key, "name": f.name, "value": f.value}))
-                .collect();
-            (words, facts)
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        let (rule, rule_set) = match (it.pack, d["rule_set"].as_str(), d["rule"].as_str()) {
-            (Some(p), Some(set), Some(rule)) if by_rule && judged => match why_of(p, set, rule) {
-                Some(why) => (Some(why), Some(set.to_string())),
-                None => (None, None),
-            },
-            _ => (None, None),
-        };
+        let mut decision = decision_of(e, &in_force, it.pack.filter(|_| judged), it.file_hidden);
         let set_by = &e["set_by"];
-        let said = match set_by["decision"].as_i64() {
+        decision.said = match set_by["decision"].as_i64() {
             Some(id) if it.quasi && !it.file_hidden && set_by["kind"] == "person" => {
                 typed_why(store, id)?
             }
             _ => None,
         };
-        out.insert(
-            axis.to_string(),
-            Decision {
-                values: sorted(ids_of(&e["value"])),
-                words,
-                facts,
-                rule,
-                rule_set,
-                said,
-            },
-        );
+        out.insert(axis.to_string(), decision);
     }
     Ok(out)
+}
+
+/// One axis's decision from its entry on the evidence line, but for anyone's
+/// own words, which the registry holds: the values in force; where a rule
+/// gave them ([`giver`]), its facts and words (none on a campaign that hides
+/// the file) and its `why` from `judged`, the served pack where it is the
+/// one that judged the stack; where the pack's default gave them, the mark
+/// and nothing else.
+fn decision_of(
+    e: &Value,
+    in_force: &BTreeMap<String, bool>,
+    judged: Option<&Pack>,
+    file_hidden: bool,
+) -> Decision {
+    let d = &e["decided"];
+    let gave = giver(e, in_force);
+    // a rule gave the value in force; the pack's default is no rule
+    let by_rule = gave == Giver::Rule;
+    let (words, facts) = if by_rule && !file_hidden {
+        let (words, facts) = crate::ab::reason_parts(d);
+        let facts = facts
+            .into_iter()
+            .map(|f| json!({"key": f.key, "name": f.name, "value": f.value}))
+            .collect();
+        (words, facts)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let (rule, rule_set) = match (judged, d["rule_set"].as_str(), d["rule"].as_str()) {
+        (Some(p), Some(set), Some(rule)) if by_rule => match why_of(p, set, rule) {
+            Some(why) => (Some(why), Some(set.to_string())),
+            None => (None, None),
+        },
+        _ => (None, None),
+    };
+    Decision {
+        values: sorted(ids_of(&e["value"])),
+        words,
+        facts,
+        rule,
+        rule_set,
+        said: None,
+        default: gave == Giver::PackDefault,
+    }
 }
 
 /// A person's own words on a decision: its `why` where the person gave it
@@ -871,6 +963,7 @@ mod tests {
             means: NO_VALUE.to_string(),
             means_whole: None,
             said: None,
+            default: false,
         };
         let full = Reason {
             value: json!("T1w"),
@@ -880,6 +973,7 @@ mod tests {
             means: "T1-weighted.".to_string(),
             means_whole: Some("T1-weighted. More.".to_string()),
             said: Some("short TE".to_string()),
+            default: true,
         };
         assert_eq!(keys(&empty), keys(&full));
         assert_eq!(
@@ -891,9 +985,161 @@ mod tests {
                 "rule",
                 "means",
                 "means_whole",
-                "said"
+                "said",
+                "default"
             ]
         );
+    }
+
+    /// The MRI pack, as a door serves it.
+    fn mri() -> Pack {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packs/mri");
+        nils_pack::load(&dir, None).expect("the MRI pack loads")
+    }
+
+    /// An axis's entry on an evidence line, decided as given, and whether
+    /// what it names as deciding gave the value in force.
+    fn line(
+        axis: &str,
+        value: &str,
+        decided: Value,
+        gave_it: bool,
+    ) -> (Value, BTreeMap<String, bool>) {
+        (
+            json!({"axis": axis, "value": value, "decided": decided, "set_by": {"kind": "rule"}}),
+            BTreeMap::from([(axis.to_string(), gave_it)]),
+        )
+    }
+
+    /// The pack's default deciding an axis, as the evidence line names it:
+    /// the axis's own set, a rule of no file. It carries a fact and words
+    /// here so that leaving them out is the test's doing.
+    fn by_the_default(axis: &str) -> Value {
+        json!({"rule_set": axis, "rule": "default", "tier": "default", "source": "default",
+               "header": {"echo_time": 100}, "matched": "t2 flair"})
+    }
+
+    fn one(v: &str) -> Vec<String> {
+        vec![v.to_string()]
+    }
+
+    #[test]
+    fn the_value_the_pack_s_default_gave_is_marked_and_has_no_facts_words_or_sentence() {
+        let pack = mri();
+        let (e, in_force) = line("provenance", "RawRecon", by_the_default("provenance"), true);
+        assert_eq!(giver(&e, &in_force), Giver::PackDefault);
+        let held = decision_of(&e, &in_force, Some(&pack), false);
+        assert!(held.default);
+        let r = filled(
+            Some(&pack),
+            "provenance",
+            json!("RawRecon"),
+            &one("RawRecon"),
+            &held,
+            false,
+        );
+        assert!(r.default);
+        assert!(r.facts.is_empty(), "{}", r.as_json());
+        assert!(r.words.is_empty(), "{}", r.as_json());
+        assert!(r.rule.is_none(), "{}", r.as_json());
+        assert!(!r.means.is_empty());
+        assert_eq!(r.as_json()["default"], true);
+    }
+
+    #[test]
+    fn a_value_a_rule_gave_is_not_marked() {
+        let pack = mri();
+        let set = pack
+            .rule_sets
+            .iter()
+            .find(|s| s.name == "base")
+            .expect("the base rules");
+        let rule = set
+            .rules
+            .iter()
+            .find(|r| r.why.as_deref().is_some_and(|w| !w.trim().is_empty()))
+            .expect("a base rule with a sentence");
+        let (e, in_force) = line(
+            "base",
+            "T2w",
+            json!({"rule_set": "base", "rule": rule.id, "tier": "keywords", "source": "text",
+                   "header": {"echo_time": 100}, "matched": "t2"}),
+            true,
+        );
+        assert_eq!(giver(&e, &in_force), Giver::Rule);
+        let held = decision_of(&e, &in_force, Some(&pack), false);
+        assert!(!held.default);
+        let r = filled(Some(&pack), "base", json!("T2w"), &one("T2w"), &held, false);
+        assert!(!r.default);
+        assert_eq!(r.words, ["t2"]);
+        assert_eq!(r.facts.len(), 1, "{}", r.as_json());
+        assert!(r.rule.is_some(), "{}", r.as_json());
+        assert_eq!(r.as_json()["default"], false);
+        // the default named as deciding where a person holds another value:
+        // neither the default nor a rule gave what is in force
+        let (e, in_force) = line(
+            "provenance",
+            "SWIRecon",
+            by_the_default("provenance"),
+            false,
+        );
+        assert_eq!(giver(&e, &in_force), Giver::Neither);
+        let held = decision_of(&e, &in_force, Some(&pack), false);
+        assert!(!held.default);
+        let r = filled(
+            Some(&pack),
+            "provenance",
+            json!("SWIRecon"),
+            &one("SWIRecon"),
+            &held,
+            false,
+        );
+        assert!(!r.default);
+        // nothing named as deciding
+        let (e, in_force) = line("provenance", "RawRecon", Value::Null, true);
+        assert_eq!(giver(&e, &in_force), Giver::Neither);
+    }
+
+    #[test]
+    fn a_planted_value_and_a_side_the_stack_does_not_hold_are_not_marked() {
+        let pack = mri();
+        let (e, in_force) = line("provenance", "RawRecon", by_the_default("provenance"), true);
+        let held = decision_of(&e, &in_force, Some(&pack), false);
+        assert!(held.default);
+        let (raw, swi) = (one("RawRecon"), one("SWIRecon"));
+        // a value planted, and any other value filled in
+        for plant in [true, false] {
+            let r = filled(
+                Some(&pack),
+                "provenance",
+                json!("SWIRecon"),
+                &swi,
+                &held,
+                plant,
+            );
+            assert!(!r.default, "planted {plant}: {}", r.as_json());
+            assert_eq!(r.as_json()["default"], false);
+        }
+        // A and B: the side the stack holds is marked, the other is not
+        let held_side = candidate(
+            Some(&pack),
+            "provenance",
+            json!("RawRecon"),
+            &raw,
+            &held,
+            None,
+        );
+        assert!(held_side.default);
+        let other = candidate(
+            Some(&pack),
+            "provenance",
+            json!("SWIRecon"),
+            &swi,
+            &held,
+            Some("a phase image".to_string()),
+        );
+        assert!(!other.default, "{}", other.as_json());
+        assert_eq!(other.as_json()["default"], false);
     }
 
     #[test]

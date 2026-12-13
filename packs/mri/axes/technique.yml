@@ -117,6 +117,7 @@ values:
   # spectroscopy, 12 of them one image), so the value is read from those
   # words on a stack of at most 16 images, and the stack's base is none.
   MRS:
+    why: 'an MR spectroscopy object, or a stack of at most 16 images named for spectroscopy (PROBE, SVS, CSI, single voxel) and not for planning: magnetic resonance spectroscopy'
     terms: ['MR spectroscopy', 'MRS', 'single voxel spectroscopy', 'SVS', 'PRESS', 'STEAM spectroscopy', 'chemical shift imaging', 'CSI', 'MRSI', 'PROBE']
     label: MRS
     description: 'magnetic resonance spectroscopy (single voxel or chemical shift imaging): a spectrum, or the images a scanner writes of one, with no image contrast'
@@ -124,6 +125,7 @@ values:
     detection:
       exclusive: is_mrs
   MS-EPI:
+    why: 'a multi-shot echo-planar diffusion, readout-segmented or interleaved: Siemens'' RESOLVE sequence, any output of GE''s MUSE sequence, a diffusion named IRIS, or a name such as RESOLVE or MUSE; never a gradient-echo planning scan'
     # MUSE and IRIS are interleaved multishot EPI, RESOLVE readout-segmented;
     # the value covers both, its label only the second [P50, V2]
     terms: ['RESOLVE', 'readout-segmented EPI', 'readout segmented', 'IRIS', 'MUSE', 'rs-EPI', 'segmented EPI DWI']
@@ -156,6 +158,7 @@ values:
   # diffusion flag would take it, and read from that flag with a stated
   # spin echo, a train and a readout named as no EPI (flags.yml, `dwi_tse`).
   DWI-TSE:
+    why: 'a diffusion with a spin-echo train and no echo-planar or gradient-echo readout whose readout its name or header gives (FSE, BLADE, PROPELLER, HASTE), or GE''s PROPELLER diffusion named so: a turbo spin-echo diffusion'
     label: DWITSE
     terms: ['TSE diffusion', 'turbo spin echo diffusion', 'DWI TSE', 'PROPELLER DWI', 'BLADE diffusion', 'MultiVane DWI', 'HASTE diffusion', 'non-EPI DWI']
     description: 'diffusion-weighted imaging read out by a turbo spin echo (PROPELLER, BLADE, MultiVane, HASTE, Philips DWI-TSE), not an EPI'
@@ -164,6 +167,7 @@ values:
     detection:
       combination: [dwi_tse]
   DWI-EPI:
+    why: 'a diffusion by its header (sequence, image type, or a b value above 0, on GE only where the header gives no readout but echo-planar) or a name such as diffusion, DTI or HARDI, unless a multi-shot or turbo spin-echo readout claims it first; never a gradient-echo planning scan'
     label: DWIEPI
     terms: ['ep2d_diff', 'diffusion weighted EPI', 'SS-EPI DWI']
     family: MIXED
@@ -183,6 +187,7 @@ values:
     detection:
       exclusive: is_dwi
   DWI-STEAM:
+    why: 'a name such as STEAM, unless a diffusion header or word claims it first, and never on a gradient-echo planning scan: a stimulated-echo diffusion'
     label: DWISTEAM
     family: MIXED
     requires: {not: gre_scout_readout}
@@ -199,6 +204,7 @@ values:
   # exam protocol put `fmri` on a scout and a BRAVO, and GE's reverse-phase
   # field maps of 4 time points are named `rsfMRI_FieldMap`.
   BOLD-EPI:
+    why: 'an FMRI token in the image type (or its echo-planar token), an echo-planar time series with no sign of diffusion, labelling, DSC or contrast (or its single-band reference), or a name such as BOLD, fMRI or resting state unless the header states another readout, or under 10 time points on an acquired image'
     terms: ['ep2d_bold', 'fMRI EPI', 'BOLD']
     label: BOLD
     family: MIXED
@@ -223,6 +229,7 @@ values:
   # archive stacks, pulse sequence `Silenz`, stored SP-GRE 12 and ASL 1).
   # Its trajectory is Radial on the modifier axis.
   ZTE:
+    why: 'a zero echo time 3D readout: GE''s Silenz pulse sequence, or a name such as ZTE, PETRA, Silenz or Silent MRA'
     terms: ['zero echo time', 'ZTE', 'Silenz', 'Silent MRA', 'Silent scan', 'PETRA', 'pointwise encoding time reduction with radial acquisition']
     label: ZTE
     description: 'a zero echo time 3D radial readout (GE Silenz, Siemens PETRA); with an arterial spin labelling preparation, GE Silent MRA'
@@ -239,6 +246,7 @@ values:
   # the alias keeps a campaign, an overlay or a decision that names it
   # reading as this value; what a row stores, the label, did not change.
   ASL:
+    why: 'an arterial spin labelling header (image type, labelling or GE''s pulse sequence), its proton-density reference scan, or a name such as ASL, pCASL or arterial spin on an echo-planar, 3D, spiral-readout or computed image'
     terms: ['arterial spin labeling', 'arterial spin labelling', '3D ASL', 'pCASL', 'PASL', '3D GRASE ASL', 'spiral ASL']
     label: ASL
     description: 'arterial spin labelling perfusion, any readout (3D GRASE, 3D spiral FSE, EPI)'
@@ -271,6 +279,7 @@ values:
   # or more time points that is no angiography run (flags.yml, section 11),
   # and the word only as a whole word.
   DCE:
+    why: 'a 3D spoiled gradient echo of 10 or more time points, or a TWIST-VIBE dynamic run, that names no angiography, or a name such as DCE; never frames over 10 s apart, nor a pituitary dynamic of under 10 time points'
     terms: ['dynamic contrast enhanced', 'DCE-MRI', 'DCE perfusion', 'permeability']
     description: 'dynamic contrast enhanced perfusion: a T1-weighted 3D spoiled gradient echo repeated through a bolus'
     family: GRE
@@ -291,6 +300,7 @@ values:
     detection:
       combination: [is_dce_series]
   Perfusion-EPI:
+    why: 'a perfusion image type or DSC map, an echo-planar time series with contrast or a DSC name and no diffusion or fMRI sign, a name such as perfusion or DSC where the header gives no readout but echo-planar, or a map named rCBV or rCBF; never an arterial spin labelling'
     terms: ['ep2d_perf', 'DSC perfusion', 'dynamic susceptibility contrast', 'bolus tracking']
     label: Perfusion
     description: 'Dynamic susceptibility contrast (DSC) perfusion, a gradient- or spin-echo EPI through a gadolinium bolus, stored as Perfusion. ASL and DCE have values of their own.'
@@ -319,6 +329,7 @@ values:
       exclusive: is_dsc_stated
       combination: [is_dsc_series]
   GRASE:
+    why: 'an enhanced header stating a gradient and spin echo read out echo-planar, or a name such as GRASE or TGSE, makes a gradient and spin echo'
     # Canon's name [V1, M1]
     terms: ['gradient and spin echo', 'TGSE', 'Hybrid EPI']
     family: MIXED
@@ -331,6 +342,7 @@ values:
     detection:
       exclusive: mech_grase
   SE-EPI:
+    why: 'a spin-echo echo-planar readout by its header (Siemens epse or epir, Philips SEEPI, an echo-planar readout stating a spin echo and not named T2*) or a name such as spin echo EPI, where no diffusion, DSC, labelling or functional kind claims it first'
     label: SEEPI
     family: MIXED
     keywords:
@@ -341,6 +353,7 @@ values:
     detection:
       combination: [is_se_epi]
   GRE-EPI:
+    why: 'an echo-planar gradient echo by its header (Siemens epfid, Philips FEEPI, GE''s SPGR-EPI, an echo-planar readout stating a gradient echo) or an echo-planar readout named T2* with no b value, where no diffusion, DSC, labelling or functional kind claims it first; never a spin-echo or inversion echo-planar sequence'
     label: GREEPI
     family: MIXED
     keywords:
@@ -350,6 +363,7 @@ values:
     detection:
       combination: [is_gre_epi]
   MRF:
+    why: 'a name such as MRF or fingerprinting makes an MR fingerprinting acquisition; GE''s MRF option alone does not'
     terms: ['MR fingerprinting', 'magnetic resonance fingerprinting']
     family: MIXED
     keywords:
@@ -358,6 +372,7 @@ values:
     detection:
       exclusive: is_mrf
   MDME:
+    why: 'an MDME sequence name, a GE or Philips acquisition named for MAGiC, QMap or SyntAc (acquired, neither echo-planar nor gradient echo), or a name such as MDME or MAGiC: the multi-echo spin echo of synthetic MRI'
     terms: ['QRAPMASTER', 'MAGiC', 'SyMRI acquisition', 'SyntAc']  # SyntAc: Philips [P23, MQ19]
     description: 'The multi-dynamic multi-echo spin echo of synthetic MRI (QRAPMASTER; GE MAGiC, Philips SyntAc, also on Siemens). Its acquired images are working scans; the maps and synthetic contrasts made from them carry provenance SyMRI.'
     family: SE
@@ -375,6 +390,7 @@ values:
   # image it also writes says so on the construct axis instead. Ahead of the
   # TSE values because it is the narrower claim and they would take it first.
   MAVRIC:
+    why: 'a MAVRIC token in the image type, or a name such as MAVRIC SL, makes a multispectral metal-artefact spin echo'
     terms: ['MAVRIC', 'multispectral imaging', 'MSI']
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: MSI
@@ -385,6 +401,7 @@ values:
     detection:
       exclusive: is_mavric
   '3D-TSE':
+    why: 'a 3D turbo spin echo by its sequence name (SPACE), a 3D spin echo with an echo train, or a name such as SPACE, CUBE or VISTA; never a GE 2D fast spin echo, a Siemens 3D HASTE or plain spin echo, or a gradient-echo readout the header gives'
     terms: ['SPACE', 'CUBE', 'VISTA', '3D TSE', '3D FSE', 'MVOX', 'isoFSE', '3D FLAIR TSE', 'spc']
     description: 'A 3D turbo spin echo with variable flip angles, stored as SPACE for every maker (Siemens SPACE, GE CUBE, Philips VISTA): 3D FLAIR, 3D T2, 3D T1 and DIR volumes.'
     # Ruling 23: SPACE stays its word, by Nima's ruling of 2026-10-15
@@ -415,6 +432,7 @@ values:
       exclusive: is_space
       combination: [is_3d_tse]
   SS-TSE:
+    why: 'a single-shot turbo spin echo by its sequence name (HASTE) or header, or a name such as HASTE or SSFSE; never a Siemens plain spin echo or a gradient-echo readout the header gives'
     terms: ['HASTE', 'SSFSE', 'SSh TSE', 'single shot TSE', 'FASE', 'single-shot FSE']
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: SSTSE
@@ -431,6 +449,7 @@ values:
     detection:
       exclusive: is_haste
   IR-TSE:
+    why: 'an inversion-prepared turbo spin echo by its header, a fluid-attenuated spin echo, whether or not its header gives a train, or a name such as TIRM or IRFSE, unless 3D or single-shot; never a Siemens plain spin echo, a gradient-echo readout the header gives, an uninverted FLAIR-named dual echo, nor a STIR-named Siemens spin echo with a fat-saturation option and no inversion'
     # GE's name is FastIR [V1, V2, M1, IM4]; FSE-IR is IMAIOS' alone, and
     # TIR also names a true (phase-sensitive) IR in V1 and V2
     terms: ['TIRM', 'FSE-IR', 'IR TSE', 'TSE-IR', 'turbo inversion recovery', 'TIR', 'FastIR', 'Fast IR', 'FIR']
@@ -458,6 +477,7 @@ values:
     detection:
       combination: [is_ir_tse_readout]
   ME-SE:
+    why: 'a spin echo split into one stack per echo, or a name such as MESE, except a two-echo series with an echo train (a dual-echo turbo spin echo), a Philips mDixon part or a gradient-echo readout the header gives'
     # not bare `dual echo`, which is also a dual-echo GRE and DESS [V3].
     # Pack 0.9.0, Nima's ruling (2026-09-27): a conventional multi-echo spin
     # echo, 3 or more echoes for T2 mapping or a pre-turbo dual echo with no
@@ -489,6 +509,7 @@ values:
   # `hyperecho` is a refocusing flip angle scheme, not driven equilibrium
   # [MQ14, V1], and is gone.
   VFA-TSE:
+    why: 'a 90-degree flip-back (driven equilibrium) turbo spin echo by Siemens'' RESTORE sequence, GE''s fast-recovery option or a name such as RESTORE, DRIVE or FRFSE; never a GE series whose scan options lack fast recovery, a Siemens plain spin echo or a gradient-echo readout the header gives'
     terms: ['RESTORE', 'FRFSE', 'DRIVE', 'T2 Plus', 'driven equilibrium', 'fast recovery FSE', 'DE-FSE', 'DE-FIR', 'Driven Equilibrium FSE']
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: DETSE
@@ -512,6 +533,7 @@ values:
   # spin-echo value where the vendor's sequence identity states a gradient
   # echo (flags.yml, section 22).
   TSE:
+    why: 'a spin echo with an echo train, by its header or a name such as TSE, FSE or RARE, where no narrower kind (3D, single-shot, inversion-prepared) claims it first; never a Siemens plain spin echo or a gradient-echo readout the header gives'
     terms: ['turbo spin echo', 'fast spin echo', 'FSE', 'TSE', 'RARE', 'double echo TSE', 'DE TSE', 'DTSE', 'PD/T2 FSE', 'dual echo FSE']
     family: SE
     # MRI pack 0.20.0: never by the letters inside another word where
@@ -531,6 +553,7 @@ values:
       # a dual-echo FSE whose only sign of its train is the train's length
       combination: [is_dual_echo_tse]
   SE:
+    why: 'a conventional spin echo: a spin echo by its header or by SE as a word of its name, where no echo train, echo-planar readout or narrower spin-echo kind claims it first; never a gradient-echo readout the header gives'
     terms: ['spin echo', 'SE', 'conventional spin echo']
     family: SE
     requires: {not: readout_not_spin_echo}
@@ -539,6 +562,7 @@ values:
     detection:
       exclusive: has_se
   QALAS:
+    why: 'a QALAS sequence name, or a name such as QALAS or 3D-QALAS, makes a 3D QALAS mapping acquisition for synthetic MRI'
     terms: ['3D-QALAS']
     description: 'A 3D QALAS mapping acquisition (T1, T2 and proton density from one scan) used for synthetic MRI. Its acquired images are working scans.'
     family: GRE
@@ -548,6 +572,7 @@ values:
     detection:
       exclusive: is_qalas
   MP2RAGE:
+    why: 'a name such as MP2RAGE, or a 3D inversion-prepared gradient echo whose series is split into stacks by inversion time, makes it an MP2RAGE: two inversions read in one sequence'
     terms: ['MP2RAGE', 'MP2 RAGE']
     family: GRE
     keywords:
@@ -555,6 +580,7 @@ values:
     detection:
       combination: [is_multi_ti, has_gre, has_ir, is_3d]
   MEMPRAGE:
+    why: 'a 3D inversion-prepared gradient echo split into one stack per echo, or a name such as MEMPRAGE, makes a multi-echo magnetisation-prepared rapid gradient echo; never a Philips 3D TFE with no inversion prepulse'
     terms: ['multi-echo MPRAGE', 'ME-MPRAGE']
     family: GRE
     keywords:
@@ -572,6 +598,7 @@ values:
   # with the inversion prepulse, so IR-TFE is added and 3D TFE kept [S8,
   # IM4]; 3D Fast FE and 3DFFE-IR are Canon's, 3D-GEIR Hitachi's [V1, V2].
   MPRAGE:
+    why: 'an inversion-prepared 3D gradient echo by its header (on Siemens also one repeated every 1 to 3.5 s at a low flip angle) or by a name such as MPRAGE, BRAVO or 3D TFE; never a Philips SmartExam survey, a Philips 3D TFE whose prepulse is no inversion, nor an acquired Siemens turbo FLASH stating no preparation'
     terms: ['MPRAGE', 'MP-RAGE', 'MP RAGE', 'BRAVO', 'FSPGR BRAVO', 'IR-FSPGR', '3D IR-FSPGR', '3D TFE', '3D T1 TFE', 'T1 TFE 3D', 'IR-TFE', '3D IR-TFE', 'tfl3d', '3D MPRAGE', 'magnetization prepared rapid gradient echo', '3D Fast FE', '3DFFE-IR', '3D-GEIR']
     description: '3D inversion-prepared rapid gradient echo (T1-weighted)'
     family: GRE
@@ -612,6 +639,7 @@ values:
   # `VASCTOF_GEMS` had no value of their own. A TOF given contrast stays TOF
   # by its words.
   CE-MRA:
+    why: 'a name such as CE-MRA, or a 3D gradient echo with no time-of-flight, inflow, phase-contrast, labelling or dynamic sign that is named for a contrast or time-resolved angiography (TRICKS, TWIST, bolus chase, angio with contrast), states GE''s VASCTOF_GEMS option where no time-of-flight reading holds, or is a contrast Siemens fast 3D FLASH'
     label: CEMRA
     terms: ['contrast-enhanced MRA', 'CE-MRA', 'CEMRA', 'time-resolved MRA', 'TRICKS', 'TWIST', '4D-TRAK', 'bolus chase', 'Fluoro Triggered MRA']
     description: 'contrast-enhanced MR angiography: a T1-weighted 3D spoiled gradient echo timed to the arterial bolus, single phase or time resolved'
@@ -626,6 +654,7 @@ values:
   # IR is a non-contrast bSSFP angiography [V4, V1], and the normalizer
   # writes its `IR` as `inversion-recovery`, so it is kept out.
   TOF-MRA:
+    why: 'a time-of-flight header or name (TOF, time of flight, Inhance Inflow), a 3D gradient echo named angio or MRA at a TR of 15 ms or more with no contrast or phase-contrast sign, or a Siemens 3D FLASH whose AngioFlag is Y; never GE''s Inhance velocity-encoded or inversion-recovery inflow series, nor tof inside another word'
     terms: ['time-of-flight', 'TOF MRA', 'inflow angiography', 'Inhance Inflow']
     label: TOF
     family: GRE
@@ -648,6 +677,7 @@ values:
       exclusive: is_tof
       combination: [tof_by_words]
   PC-MRA:
+    why: 'a phase-contrast header (a PC sequence name, Philips'' PCA, GE''s VASCPC or IFLOW option or Inhance velocity-encoded series, a Siemens velocity-encoded FLASH) or a name such as PC flow: phase-contrast angiography'
     terms: ['phase-contrast MRA', 'PC angio', 'Qflow', '4D flow', 'flow quantification']
     label: PC
     family: GRE
@@ -661,6 +691,7 @@ values:
       exclusive: is_pc
       combination: [ge_inhance_velocity]
   comb-ME-GRE:
+    why: 'a multi-echo gradient echo whose echoes are combined into one image, by its header (Siemens MEDIC, a mean over echoes, a FLASH named Combined, a two-echo field map''s phase-difference image or FLASH susceptibility output, GE SWAN, Philips mFFE) or a name such as MERGE or mFFE; never a single-echo or per-echo Philips FFE'
     terms: ['MEDIC', 'MERGE', 'mFFE', 'M-FFE', 'combined multi-echo GRE', 'mEcho', 'ADAGE']  # [MQ9, V2, V1]
     description: 'A multi-echo gradient echo whose echoes are combined into one magnitude image (Siemens MEDIC, GE MERGE, Philips mFFE), stored combMEGRE; also an SWI image combined over its echoes.'
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
@@ -694,6 +725,7 @@ values:
       exclusive: is_medic
       combination: [combined_echoes_stated]
   ME-GRE:
+    why: 'a gradient echo with its echoes kept apart, by its header (one stack per echo, a Philips FFE written per echo, a Siemens echo count, an acquired STAGE echo) or a name such as MEGRE or 8 echoes'
     terms: ['multi-echo GRE', 'MEGRE', 'multi-echo gradient echo']
     description: 'A multi-echo gradient echo with its echoes kept apart, stored MEGRE: the source of an SWI, QSM, R2* or field map. A combined-echo one is combMEGRE.'
     label: MEGRE
@@ -717,6 +749,7 @@ values:
   # name "ciss" does not make phase cycled (case 5: bSSFP unless the header
   # shows phase cycling, which no Philips field does).
   CISS:
+    why: 'a Siemens CISS sequence, or a name such as CISS or FIESTA-C, makes a phase-cycled balanced steady-state free precession; never a Philips balanced FFE or TFE'
     terms: ['CISS', 'FIESTA-C', 'PBSG', 'Phase Balanced SARGE']
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: pcbSSFP
@@ -728,6 +761,7 @@ values:
       exclusive: is_ciss
       combination: [fiesta_c_named]
   bSSFP:
+    why: 'a balanced steady state by its header (a TrueFISP sequence, Philips balanced FFE, a GE efgre3d without spoiling at a flip of 40 degrees or more) or a name such as TrueFISP, FIESTA or bFFE, unless phase-cycled'
     terms: ['TrueFISP', 'FIESTA', 'balanced FFE', 'bFFE', 'True SSFP', 'balanced SSFP', 'trufi', 'BASG']  # BASG: Hitachi [V1, V2]
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: bSSFP
@@ -748,6 +782,7 @@ values:
     detection:
       exclusive: is_ssfp
   DESS:
+    why: 'a Siemens DESS sequence (de2d, de3d), or a name such as DESS or MENSA, makes a double echo steady state'
     terms: ['double echo steady state', 'MENSA']
     family: GRE
     keywords:
@@ -757,6 +792,7 @@ values:
     detection:
       exclusive: is_dess
   SSFP:
+    why: 'a time-reversed steady state by its header (Siemens PSIF, SequenceVariant TRSS, Philips T2-FFE) or a name such as SSFP or PSIF: an echo-forming steady-state free precession'
     terms: ['PSIF', 'T2-FFE', 'CE-FAST', 'reversed FISP', 'TRSG']  # TRSG: Hitachi [V1, V2]
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: SSFPecho
@@ -772,6 +808,7 @@ values:
     detection:
       exclusive: is_psif
   VFA-GRE:
+    why: 'a 3D gradient echo split into one stack per flip angle, or a name such as VFA, DESPOT or variable flip angle, makes a variable flip angle gradient echo'
     label: VFAGRE
     terms: ['DESPOT', 'variable flip angle GRE']
     family: GRE
@@ -782,6 +819,7 @@ values:
     detection:
       combination: [is_multi_fa, has_gre, is_3d]
   VI-GRE:
+    why: 'a name such as VIBE, LAVA, THRIVE or FAME makes it a volumetric interpolated 3D gradient echo, where no dynamic, angiographic, prepared or multi-echo kind claims it first'
     terms: ['VIBE', 'LAVA', 'THRIVE', 'Quick 3D', 'TIGRE', 'volumetric interpolated']
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: VIGRE
@@ -797,6 +835,7 @@ values:
     # so a spoiled 3D gradient echo is SP-GRE unless it is named; the
     # combination this value had took every 3D FLASH, T1-FFE and SPGR first.
   FSP-GRE:
+    why: 'a turbo or fast spoiled gradient echo by its header (Siemens turbo FLASH, Philips TFE, GE FSPGR or a spoiled gradient echo with GE''s fast option, a GE scan named cal) or a name such as TFE or FSPGR, where no prepared, multi-echo or volume-interpolated kind claims it first'
     terms: ['TurboFLASH', 'FSPGR', 'TFE', 'turbo field echo', 'fast SPGR', 'TFL', 'Fast FE', 'FastFE', 'RGE']  # Fast FE: Canon, RGE: Hitachi [V1, M1, IM4]
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: FSPGRE
@@ -815,6 +854,7 @@ values:
       exclusive: is_tfl
       combination: [ge_fspgr]
   SP-GRE:
+    why: 'a spoiled gradient echo by its header (a FLASH or FGRE sequence, Philips T1-FFE, SequenceVariant SP, a Siemens fat-water separation part) or a name such as FLASH or SPGR, where no fast, prepared or multi-echo kind claims it first; never a Philips FFE stating the steady state'
     terms: ['FLASH', 'SPGR', 'T1-FFE', 'spoiled gradient echo', 'spoiled GRE', 'RSSG']
     # Record 55, ruling 23 (Nima, 2026-10-14: "yes we should use generic name
     # not FLASH"): shown and named by a generic word, spelled as the pack
@@ -843,6 +883,7 @@ values:
       exclusive: is_flash
       combination: [has_spoiled, has_gre]
   SS-GRE:
+    why: 'a gradient echo kept in the steady state without spoiling, by its header (a Siemens FISP sequence, GE''s unspoiled FGRE, GRASS or MPGR, a Philips steady-state FFE) or a name such as FISP or GRASS; never a GE efgre3d that states no spoiling'
     terms: ['FISP', 'GRASS', 'FFE', 'steady state GRE', 'SARGE', 'Rephased SARGE']  # Hitachi [V1, V2, M1]
     # Ruling 23: a generic word, not a vendor's (PROVENANCE.md); rows keep the old one.
     label: SSFPFID
@@ -872,6 +913,7 @@ values:
       exclusive: is_fisp
       combination: [ss_gre_by_vendor]
   GRE:
+    why: 'a gradient echo by its header (ScanningSequence GR or a gradient-echo sequence name) or a name such as GRE or FFE, where no narrower gradient-echo kind claims it first: a plain gradient echo'
     terms: ['gradient echo', 'gradient recalled echo', 'field echo', 'FE']
     family: GRE
     keywords:
@@ -884,6 +926,7 @@ values:
       exclusive: has_gre
       combination: [ge_b0map_acquisition]
   EPI:
+    why: 'an echo-planar readout in the header (an echo-planar scanning sequence, sequence name or Philips technique), or a name such as EPI or echo planar, where no more specific technique holds'
     terms: ['echo planar', 'echo-planar imaging']
     family: EPI
     keywords:

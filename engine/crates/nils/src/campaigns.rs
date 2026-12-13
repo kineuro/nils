@@ -3535,7 +3535,10 @@ fn suggested_for(
 /// made it. In a verify campaign a planted item's planted axis says the
 /// wrong value in place of the proposal's ([`nils_registry::verify::shown`]),
 /// fixed the first time it is served and kept beside the answer as what
-/// was shown; any other campaign's proposal is as the reader finds it.
+/// was shown; any other campaign's proposal is as the reader finds it. A
+/// plant never lands on an axis whose value the pack's default gave on the
+/// item's stack (amended 2026-12-12), found by the test the item's reasons
+/// mark the default by ([`crate::verify_reasons::by_default`]).
 pub(crate) fn proposal_shown(
     store: &mut Store,
     c: &campaign::Campaign,
@@ -3551,7 +3554,17 @@ pub(crate) fn proposal_shown(
     if !nils_registry::verify::is_verify(&nils_registry::blind::purpose(store, c.id)?) {
         return Ok(Some((value, by)));
     }
-    let shown = nils_registry::verify::shown(store, c, item, &value, now).map_err(campaign_err)?;
+    // the stack's axes the default gave, read only for a plant still to be
+    // fixed: a plant fixed is kept as written, and an item not planted
+    // shows its proposal as it is
+    let to_fix = nils_registry::verify::planted_item(store, c.id, item)?
+        .is_some_and(|p| p.served_at.is_none());
+    let by_default = match stack {
+        Some(s) if to_fix => crate::verify_reasons::by_default(store, s, pack)?,
+        _ => BTreeSet::new(),
+    };
+    let shown = nils_registry::verify::shown(store, c, item, &value, &by_default, now)
+        .map_err(campaign_err)?;
     Ok(Some((shown, by)))
 }
 

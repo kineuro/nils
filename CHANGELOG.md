@@ -7,7 +7,13 @@ All notable changes to NILS v1 are recorded here. The format follows [Keep a Cha
 ### Added
 
 - The reason on the verify screen: a verify item's Why door (`GET /api/campaigns/{id}/items/{item}/why`) answers `reasons`, per asked axis one reason for the value shown, or one per side where A and B disagree, each `{value, facts, words, rule, means, means_whole, said}`: the header facts the deciding rule read, the words it matched in the file's text (detail quasi and above), the rule's own sentence where the pack that judged the stack is the one served, the value's meaning in the pack (first sentence and whole), and the own words of the person who decided or of the side's source. A planted value's reason has the same parts, made as the true one is: the planted axis's facts and words, a sentence only where the stack's own decision on the axis has one (that of the first rule of the deciding rule's set that sets the planted value), and no sentence that names the replaced value is shown. No reason names a rule, a rule set or who decided; an item read blind shows none, and a campaign that shows the pictures alone shows no header fact, no word of the file and no one's own words.
+- The pack's default marked on the verify screen: every reason a verify item's Why door answers also says `default`, true on the entry of the value the stack holds where no rule decided the axis and the pack's default gave the value (it then shows no facts, words or sentence), and false on every other entry: a planted value, the side of an A/B axis the stack does not hold, any other value.
 - A rater's reasons: the answer and amend doors take `reasons`, `{axis: text}`, kept with the answer and the time they were kept (`reasons_at`, shown on the answers door and `mine`); `POST /api/campaigns/{id}/answers/{answer}/reasons` attaches them once to one's own answer without changing its value (audited as `campaign.reasons`); an imported suggestion row may carry `reasons`. On an audit's settle, the side a rater gave shows the reasons that rater kept, found through the draw. Schema 122 adds `reasons` and `reasons_at` to campaign answers and `reasons` to campaign suggestions.
+- The pack loader reads a `why:` on an axis file's value, as on its physics windows, as the sentence of the rule it makes for that value: trimmed, and none where it is blank. A value an axis table (technique, modifier, construct, provenance) decided now shows its sentence on the verify screen, as a longhand rule's does.
+
+### Changed
+
+- A verify campaign never plants a value on an axis whose value the pack's default gave on the item's stack: no rule's facts, words or sentence stand behind it for a plant to borrow, so the plant would show a value with no reason at all and give itself away. The plant goes to the next asked axis in the seed's order, and an item with no other axis to plant is not planted; a plant already fixed is kept. The axes are found by the same test that marks the default on the verify screen.
 
 ## [pack-mri-v1.6.1] - 2026-12-12
 
@@ -16,6 +22,7 @@ The MRI pack 1.6.1: every rule says why it decides as it does. It needs the same
 ### Added
 
 - A `why:` on each of the 137 rules that had none, so every rule of the pack says in one plain sentence what it looks for and why that gives its value: the sentence a person checking an answer reads beside the value. No clause, value, order or confidence changed.
+- A `why:` on each of the 128 values the axis tables try (the 121 in the `order` of `axes/technique.yml`, `modifier.yml`, `construct.yml` and `provenance.yml`, and the seven construct values tried after it: INV1, INV2, Uniform, UniformDenoised, SWI, Phase and R2starmap), the sentence of the rule the loader makes for that value: what its header facts and words check, what it rules out, and where it matters which values are tried before it. No term, flag, order or description changed.
 
 ## [1.0.0-beta.30] - 2026-12-10
 

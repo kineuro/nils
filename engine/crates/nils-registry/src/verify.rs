@@ -24,7 +24,11 @@
 //! draws. Their axis and wrong value are fixed when the item's proposal is
 //! first served ([`shown`]), since an imported suggestion arrives after the
 //! campaign is made; the same seed, item and proposal always fix the same
-//! value. An item whose proposal was never served keeps them null.
+//! value. An item whose proposal was never served keeps them null. A plant
+//! never lands on an axis whose true value the pack's default gave (record
+//! 58 P1, amended 2026-12-12): no rule's reason stands behind it to argue
+//! for a planted value, so the plant would show itself. An item none of
+//! whose asked axes can be planted keeps them null for good.
 //!
 //! The **catch rate** ([`catch`]) is the share of planted items whose
 //! planted axis the reader did not accept, overall and per reader, reported
@@ -303,7 +307,8 @@ pub struct Planted {
     pub item_id: i64,
     /// The axis planted, the proposal's value on it and the wrong value
     /// shown in its place; null until the item's proposal is first served,
-    /// and null for good where no axis had a legal other value.
+    /// and null for good where no asked axis could be planted: each had no
+    /// legal other value, or its true value was the pack's default's.
     pub axis: Option<String>,
     pub true_value: Option<String>,
     pub wrong_value: Option<String>,
@@ -409,18 +414,25 @@ fn words(v: &Value) -> Vec<String> {
 
 /// The plant chosen for an item from its proposal: the axis, the
 /// proposal's value on it and the wrong value; none where no asked axis
-/// has a legal other value. The axes are tried in an order the seed draws
-/// per item; on each, the table's commonest wrong value for the true value
-/// where it is a legal other value, else a legal other value the seed
-/// draws ([`pick`]).
+/// can be planted. The axes are tried in an order the seed draws per item;
+/// on each, the table's commonest wrong value for the true value where it
+/// is a legal other value, else a legal other value the seed draws
+/// ([`pick`]). An axis in `by_default`, whose true value the pack's default
+/// gave, is passed over: its decision has no facts, words or sentence for
+/// a planted value to borrow, so a plant there would show a value with no
+/// reason at all and give itself away (spec §12.3).
 fn choose(
     question: &Question,
     p: &Planting,
     item: i64,
     proposal: &str,
+    by_default: &BTreeSet<String>,
 ) -> Option<(String, String, String)> {
     match question {
         Question::Axis { axis, values } => {
+            if by_default.contains(axis) {
+                return None;
+            }
             let true_value = proposal.trim();
             if true_value.is_empty() || true_value == CANT_TELL || true_value == NOT_ASKED {
                 return None;
@@ -440,6 +452,9 @@ fn choose(
             let mut order: Vec<&String> = axes.iter().collect();
             order.sort_by_key(|a| hash(&p.seed, &format!("axis:{item}:{a}")));
             for axis in order {
+                if by_default.contains(axis) {
+                    continue;
+                }
                 let Some(held) = joint.get(axis) else {
                     continue;
                 };
@@ -526,12 +541,16 @@ fn replaced(question: &Question, proposal: &str, axis: &str, wrong: &str) -> Opt
 /// proposal's; any other item's proposal is itself. The plant is fixed the
 /// first time the proposal is served, from the campaign's seed and the
 /// table it was made with, and kept: a second serve reads what the first
-/// wrote.
+/// wrote. `by_default` names the asked axes whose true value the pack's
+/// default gave on the item's stack, which the caller reads from the
+/// stack's evidence line; a plant never lands on one. It counts only when
+/// the plant is fixed: a plant kept is never chosen again.
 pub fn shown(
     store: &mut Store,
     c: &Campaign,
     item: i64,
     proposal: &str,
+    by_default: &BTreeSet<String>,
     now: &str,
 ) -> Result<String, Error> {
     let Some(row) = planted_item(store, c.id, item)? else {
@@ -544,7 +563,7 @@ pub fn shown(
         let Some(p) = planting(store, c.id)? else {
             return Ok(proposal.to_string());
         };
-        let fix = choose(&question, &p, item, proposal);
+        let fix = choose(&question, &p, item, proposal, by_default);
         let d = store.dialect();
         store.execute(
             &format!(
@@ -762,6 +781,173 @@ mod tests {
         }
     }
 
+    /// No axis whose true value the pack's default gave.
+    fn none() -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
+    /// The axes whose true value the pack's default gave.
+    fn by_default(axes: &[&str]) -> BTreeSet<String> {
+        axes.iter().map(|a| a.to_string()).collect()
+    }
+
+    /// A proposal on which every axis has a legal other value.
+    const T2: &str = r#"{"base":"T2w","technique":"TSE","modifier":["FLAIR"]}"#;
+
+    /// A proposal whose base the technique forces and whose modifier holds
+    /// nothing, so its technique alone can be planted.
+    const MPRAGE: &str = r#"{"base":"T1w","technique":"MPRAGE","modifier":[]}"#;
+
+    #[test]
+    fn a_plant_passes_over_the_default_s_axes_and_takes_the_next_in_the_seed_s_order() {
+        let p = planting(None);
+        for item in 1..=12 {
+            // the order the seed draws for the item's axes
+            let mut order = ["base", "technique", "modifier"];
+            order.sort_by_key(|a| hash(&p.seed, &format!("axis:{item}:{a}")));
+            let held = |axis: &str| match axis {
+                "base" => "T2w",
+                "technique" => "TSE",
+                _ => "FLAIR",
+            };
+            let planted = |skip: &[&str]| {
+                let (axis, true_value, wrong) = choose(&axes(), &p, item, T2, &by_default(skip))
+                    .unwrap_or_else(|| panic!("item {item}: a plant past {skip:?}"));
+                assert_eq!(true_value, held(&axis), "item {item}");
+                assert_ne!(wrong, true_value, "item {item}");
+                axis
+            };
+            assert_eq!(planted(&[]), order[0], "item {item}");
+            assert_eq!(planted(&order[..1]), order[1], "item {item}");
+            assert_eq!(planted(&order[..2]), order[2], "item {item}");
+            // an axis later in the order, or one not asked, changes nothing
+            assert_eq!(planted(&[order[2], "provenance"]), order[0], "item {item}");
+        }
+    }
+
+    #[test]
+    fn an_item_whose_axes_left_are_the_default_s_or_have_no_other_value_is_not_planted() {
+        let p = planting(None);
+        for item in 1..=12 {
+            assert_eq!(
+                choose(
+                    &axes(),
+                    &p,
+                    item,
+                    T2,
+                    &by_default(&["base", "technique", "modifier"])
+                ),
+                None,
+                "item {item}"
+            );
+            // the technique alone can be planted: the base is forced and the
+            // modifier holds nothing
+            assert!(
+                choose(&axes(), &p, item, MPRAGE, &none()).is_some_and(|(a, ..)| a == "technique"),
+                "item {item}"
+            );
+            assert_eq!(
+                choose(&axes(), &p, item, MPRAGE, &by_default(&["technique"])),
+                None,
+                "item {item}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_one_axis_question_on_the_default_s_axis_is_not_planted() {
+        let p = planting(None);
+        let q = Question::parse(&json!({
+            "kind": "axis", "axis": "body_part", "values": ["brain", "spine", "neck"]
+        }))
+        .unwrap();
+        for item in 1..=12 {
+            let free = choose(&q, &p, item, "brain", &none());
+            assert!(free.is_some(), "item {item}");
+            assert_eq!(
+                choose(&q, &p, item, "brain", &by_default(&["body_part"])),
+                None,
+                "item {item}"
+            );
+            assert_eq!(
+                choose(&q, &p, item, "brain", &by_default(&["provenance"])),
+                free,
+                "item {item}"
+            );
+        }
+    }
+
+    #[test]
+    fn with_no_axis_of_the_default_s_the_seed_chooses_exactly_as_before() {
+        // what the seed chose for items 1 to 12 before an axis could be
+        // passed over (main at kineuro/nils #621): `item:axis:true:wrong`
+        let table = vec![
+            Confusion {
+                axis: None,
+                true_value: "T2w".into(),
+                wrong_value: "PDw".into(),
+                count: 7,
+            },
+            Confusion {
+                axis: Some("technique".into()),
+                true_value: "TSE".into(),
+                wrong_value: "SE".into(),
+                count: 9,
+            },
+        ];
+        let one = Question::parse(&json!({
+            "kind": "axis", "axis": "body_part", "values": ["brain", "spine", "neck"]
+        }))
+        .unwrap();
+        let cases = [
+            (
+                axes(),
+                planting(None),
+                T2,
+                "1:modifier:FLAIR:FatSat 2:technique:TSE:SE 3:technique:TSE:SE \
+                 4:technique:TSE:SE 5:technique:TSE:SE 6:modifier:FLAIR:STIR \
+                 7:base:T2w:PDw 8:modifier:FLAIR:STIR 9:base:T2w:PDw \
+                 10:modifier:FLAIR:FatSat 11:technique:TSE:SE 12:base:T2w:T1w",
+            ),
+            (
+                axes(),
+                planting(Some(table)),
+                T2,
+                "1:modifier:FLAIR:FatSat 2:technique:TSE:SE 3:technique:TSE:SE \
+                 4:technique:TSE:SE 5:technique:TSE:SE 6:modifier:FLAIR:STIR \
+                 7:base:T2w:PDw 8:modifier:FLAIR:STIR 9:base:T2w:PDw \
+                 10:modifier:FLAIR:FatSat 11:technique:TSE:SE 12:base:T2w:PDw",
+            ),
+            (
+                axes(),
+                planting(None),
+                MPRAGE,
+                "1:technique:MPRAGE:SE 2:technique:MPRAGE:TSE 3:technique:MPRAGE:SE \
+                 4:technique:MPRAGE:TSE 5:technique:MPRAGE:SE 6:technique:MPRAGE:TSE \
+                 7:technique:MPRAGE:SE 8:technique:MPRAGE:SE 9:technique:MPRAGE:TSE \
+                 10:technique:MPRAGE:TSE 11:technique:MPRAGE:SE 12:technique:MPRAGE:SE",
+            ),
+            (
+                one,
+                planting(None),
+                "brain",
+                "1:body_part:brain:spine 2:body_part:brain:spine 3:body_part:brain:spine \
+                 4:body_part:brain:neck 5:body_part:brain:neck 6:body_part:brain:neck \
+                 7:body_part:brain:neck 8:body_part:brain:neck 9:body_part:brain:neck \
+                 10:body_part:brain:neck 11:body_part:brain:spine 12:body_part:brain:neck",
+            ),
+        ];
+        for (q, p, proposal, before) in cases {
+            let now: Vec<String> = (1..=12)
+                .map(|item| match choose(&q, &p, item, proposal, &none()) {
+                    Some((axis, t, w)) => format!("{item}:{axis}:{t}:{w}"),
+                    None => format!("{item}:-"),
+                })
+                .collect();
+            assert_eq!(now.join(" "), before, "{proposal}");
+        }
+    }
+
     #[test]
     fn the_draw_takes_exactly_the_share_and_always_the_same() {
         let items: Vec<i64> = (1..=200).collect();
@@ -799,7 +985,7 @@ mod tests {
         ];
         let p = planting(Some(table));
         let proposal = r#"{"base":"T2w","technique":"TSE","modifier":["FLAIR"]}"#;
-        let (axis, true_value, wrong) = choose(&axes(), &p, 1, proposal).expect("a plant");
+        let (axis, true_value, wrong) = choose(&axes(), &p, 1, proposal, &none()).expect("a plant");
         match axis.as_str() {
             "base" => {
                 assert_eq!(true_value, "T2w");
@@ -818,14 +1004,14 @@ mod tests {
         }
         // the same item, seed and proposal plant the same
         assert_eq!(
-            choose(&axes(), &p, 1, proposal),
-            choose(&axes(), &p, 1, proposal)
+            choose(&axes(), &p, 1, proposal, &none()),
+            choose(&axes(), &p, 1, proposal, &none())
         );
         // the plant keeps the joint legal: MPRAGE forces T1w, so a T1w
         // MPRAGE is never planted T2w on the base
         let mprage = r#"{"base":"T1w","technique":"MPRAGE","modifier":[]}"#;
         for item in 1..40 {
-            if let Some((axis, _, wrong)) = choose(&axes(), &p, item, mprage) {
+            if let Some((axis, _, wrong)) = choose(&axes(), &p, item, mprage, &none()) {
                 let shown = replaced(&axes(), mprage, &axis, &wrong).unwrap();
                 let Question::Axes {
                     axes: a,
@@ -850,17 +1036,17 @@ mod tests {
         .unwrap();
         let mut seen = BTreeSet::new();
         for item in 1..60 {
-            let (axis, t, w) = choose(&q, &p, item, "brain").unwrap();
+            let (axis, t, w) = choose(&q, &p, item, "brain", &none()).unwrap();
             assert_eq!(axis, "body_part");
             assert_eq!(t, "brain");
             assert_ne!(w, "brain");
             seen.insert(w);
         }
         assert_eq!(seen.len(), 2, "{seen:?}");
-        assert!(choose(&q, &p, 1, CANT_TELL).is_none());
+        assert!(choose(&q, &p, 1, CANT_TELL, &none()).is_none());
         let one =
             Question::parse(&json!({"kind": "axis", "axis": "x", "values": ["only"]})).unwrap();
-        assert!(choose(&one, &p, 1, "only").is_none());
+        assert!(choose(&one, &p, 1, "only", &none()).is_none());
     }
 
     #[test]
