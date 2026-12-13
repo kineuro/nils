@@ -481,8 +481,8 @@ fn decisions(store: &mut Store, it: &Item<'_>) -> Result<BTreeMap<String, Decisi
 
 /// One axis's decision from its entry on the evidence line, but for anyone's
 /// own words, which the registry holds: the values in force; where a rule
-/// gave them ([`giver`]), its facts and words (none on a campaign that hides
-/// the file), the words as the file's text writes them ([`as_written`]),
+/// gave them ([`giver`]), its facts and its words as the file's text writes
+/// them ([`as_written`]), none of either on a campaign that hides the file,
 /// and its `why` from `judged`, the served pack where it is the one that
 /// judged the stack; where the pack's default gave them, the mark and
 /// nothing else.
